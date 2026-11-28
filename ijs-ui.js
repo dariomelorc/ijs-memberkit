@@ -534,12 +534,288 @@
       var box = document.createElement('section');
       box.id = 'ijs-home';
       box.innerHTML = heroHtml(d, res[1]);
-      if (old) old.replaceWith(box); else target.insertBefore(box, target.firstChild);
+      var liveBar = document.getElementById('ijs-live'); // faixa de ao vivo fica acima do banner
+      if (old) old.replaceWith(box); else target.insertBefore(box, liveBar ? liveBar.nextSibling : target.firstChild);
       fillPicker(box, choice.key);
     }).catch(function (e) { if (window.console) console.warn('[ijs-ui] início', e); });
   }
 
-  function run() { dedupeBreadcrumb(); renderHero(); }
+  /* ---------- 4. Encontros ao vivo ----------
+   * Cadastro: Configurações → aba "Ao vivo" (só admin). Os encontros ficam salvos no campo head
+   * do Memberkit, num bloco próprio:  <script>window.IJS_LIVE=[...]</script>
+   *   { p: ID do produto, s: início "2026-12-09T19:00-03:00", h: duração em horas, l: link (opcional), t: título }
+   * Início do aluno: faixa fina acima do banner com o próximo encontro dos produtos que ele tem
+   * (o aluno só vê no início os produtos a que tem acesso). Some quando o encontro termina. */
+  var LIVE_CATS = ['62882'];              // categorias oferecidas no cadastro (Workshops)
+  var LIVE_START = '<!-- IJS-AO-VIVO:INICIO (editado em Configurações → Ao vivo) -->';
+  var LIVE_END = '<!-- IJS-AO-VIVO:FIM -->';
+  var LIVE_HASH = '#ijs-ao-vivo';
+
+  function liveList() {
+    var arr = Array.isArray(window.IJS_LIVE) ? window.IJS_LIVE : [];
+    return arr.filter(function (e) { return e && e.p && e.s && !isNaN(new Date(e.s)); });
+  }
+  function liveEnd(e) { return new Date(new Date(e.s).getTime() + (Number(e.h) || 2) * 3600 * 1000); }
+  function fmtLive(d, lang) {
+    try {
+      return new Intl.DateTimeFormat(lang === 'es' ? 'es' : 'pt-BR', { weekday: 'short', day: '2-digit', month: 'short',
+        hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(d);
+    } catch (x) { return d.toLocaleString(); }
+  }
+  function gcalUrl(e) {
+    var z = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
+    var q = 'action=TEMPLATE&text=' + encodeURIComponent(e.t || 'Encontro ao vivo') +
+      '&dates=' + z(new Date(e.s)) + '/' + z(liveEnd(e)) +
+      '&details=' + encodeURIComponent((e.l ? e.l + '\n\n' : '') + location.origin) +
+      (e.l ? '&location=' + encodeURIComponent(e.l) : '');
+    return 'https://calendar.google.com/calendar/render?' + q;
+  }
+  function icsHref(e) {
+    var z = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
+    var tx = function (s) { return String(s || '').replace(/[\\,;]/g, '\\$&').replace(/\n/g, '\\n'); };
+    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//IJS Academy//Ao vivo//PT', 'BEGIN:VEVENT',
+      'UID:ijs-' + e.p + '-' + z(new Date(e.s)) + '@ijsacademy', 'DTSTAMP:' + z(new Date()),
+      'DTSTART:' + z(new Date(e.s)), 'DTEND:' + z(liveEnd(e)), 'SUMMARY:' + tx(e.t || 'Encontro ao vivo'),
+      'DESCRIPTION:' + tx((e.l ? e.l + '\n' : '') + location.origin), e.l ? 'LOCATION:' + tx(e.l) : '',
+      'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'DESCRIPTION:' + tx(e.t || 'Encontro ao vivo'), 'END:VALARM',
+      'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+    return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+  }
+
+  var LIVE_CSS = '#ijs-live{margin:8px 0 14px;border-radius:14px;border-width:1px;border-style:solid;font-size:14px}' +
+    '#ijs-live .ijs-live-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px}' +
+    '#ijs-live .ijs-live-row+.ijs-live-row{border-top:1px solid rgba(127,127,127,.18)}' +
+    '#ijs-live .ijs-live-tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#c0262d}' +
+    '#ijs-live .ijs-live-tag i{width:8px;height:8px;border-radius:50%;background:#e0353d;display:inline-block}' +
+    '#ijs-live .ijs-live-now i{animation:ijsPulse 1.2s ease-in-out infinite}' +
+    '@keyframes ijsPulse{50%{opacity:.25}}' +
+    '#ijs-live .ijs-live-when{font-weight:600}' +
+    '#ijs-live .ijs-live-title{flex:1 1 220px;min-width:0;opacity:.85}' +
+    '#ijs-live .ijs-live-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}' +
+    '#ijs-live a.ijs-live-btn,#ijs-live button.ijs-live-btn{font-size:13px;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit;text-decoration:none;cursor:pointer;white-space:nowrap}' +
+    '#ijs-live a.ijs-live-btn--main{background:#14284f;border-color:#14284f;color:#fff}' +
+    '#ijs-live .ijs-live-btn:hover{opacity:.85}' +
+    '#ijs-live .ijs-live-cal{position:relative}' +
+    '#ijs-live .ijs-live-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:190px;padding:6px;border-radius:12px;border-width:1px;border-style:solid;box-shadow:0 12px 28px rgba(0,0,0,.16)}' +
+    '#ijs-live .ijs-live-menu[hidden],#ijs-live .ijs-live-more[hidden]{display:none}' +
+    '#ijs-live .ijs-live-menu a{display:block;padding:8px 10px;border-radius:8px;color:inherit;text-decoration:none}' +
+    '#ijs-live .ijs-live-menu a:hover{background:rgba(127,127,127,.12)}';
+
+  function liveRow(e, lang, now) {
+    var start = new Date(e.s), end = liveEnd(e), live = now >= start && now < end;
+    var open = e.l && now >= new Date(start.getTime() - 3600 * 1000) && now < end; // sala: a partir de 1 h antes
+    return '<div class="ijs-live-row">' +
+      '<span class="ijs-live-tag' + (live ? ' ijs-live-now' : '') + '"><i></i><span>' + (live ? 'Acontecendo agora' : 'Ao vivo') + '</span></span>' +
+      '<span class="ijs-live-when" data-ijs-notranslate>' + esc(fmtLive(start, lang)) + '</span>' +
+      '<span class="ijs-live-title">' + esc(e.t || '') + '</span>' +
+      '<span class="ijs-live-acts">' +
+        (open ? '<a class="ijs-live-btn ijs-live-btn--main" href="' + esc(e.l) + '" target="_blank" rel="noopener"><span>Entrar na sala</span></a>' : '') +
+        '<span class="ijs-live-cal"><button type="button" class="ijs-live-btn" data-ijs-cal>📅 <span>Adicionar à agenda</span></button>' +
+          '<span class="ijs-live-menu bg-card text-foreground border-border" hidden>' +
+            '<a href="' + esc(gcalUrl(e)) + '" target="_blank" rel="noopener"><span>Google Agenda</span></a>' +
+            '<a href="' + icsHref(e) + '" download="encontro-ao-vivo.ics"><span>Apple / Outlook (.ics)</span></a>' +
+          '</span></span>' +
+      '</span></div>';
+  }
+
+  function renderLive() {
+    if (location.pathname !== '/') return;
+    var rows = document.querySelector('main#main > div.overflow-x-clip');
+    if (!rows || document.getElementById('ijs-live')) return;
+    var now = new Date();
+    var list = liveList().filter(function (e) { return liveEnd(e) > now && hasPoster(e.p); })
+      .sort(function (a, b) { return new Date(a.s) - new Date(b.s); });
+    if (!list.length) return;
+    if (!document.getElementById('ijs-live-css')) {
+      var st = document.createElement('style'); st.id = 'ijs-live-css'; st.textContent = LIVE_CSS; document.head.appendChild(st);
+    }
+    var lang = uiLang();
+    var box = document.createElement('section');
+    box.id = 'ijs-live';
+    box.className = 'bg-card text-foreground border-border';
+    var more = list.length - 1;
+    box.innerHTML = liveRow(list[0], lang, now).replace('</span></div>', '</span>' + (more ? '<button type="button" class="ijs-live-btn" data-ijs-more><span>+' + more + (more === 1 ? ' encontro' : ' encontros') + '</span></button>' : '') + '</div>') +
+      (more ? '<div class="ijs-live-more" hidden>' + list.slice(1).map(function (e) { return liveRow(e, lang, now); }).join('') + '</div>' : '');
+    rows.insertBefore(box, rows.firstChild);
+    box.addEventListener('click', function (ev) {
+      var cal = ev.target.closest('[data-ijs-cal]'), mo = ev.target.closest('[data-ijs-more]');
+      if (cal) {
+        var m = cal.parentElement.querySelector('.ijs-live-menu'), was = m.hidden;
+        box.querySelectorAll('.ijs-live-menu').forEach(function (x) { x.hidden = true; });
+        m.hidden = !was;
+      } else if (mo) {
+        var mr = box.querySelector('.ijs-live-more'); mr.hidden = !mr.hidden;
+      } else if (!ev.target.closest('.ijs-live-menu')) {
+        box.querySelectorAll('.ijs-live-menu').forEach(function (x) { x.hidden = true; });
+      }
+    });
+  }
+
+  /* Configurações → aba "Ao vivo" (só para admin; a página de configurações já é só do admin) */
+  function liveFromHead(v) {
+    var i = v.indexOf(LIVE_START), j = v.indexOf(LIVE_END);
+    if (i < 0 || j < 0) return [];
+    var m = v.slice(i, j).match(/window\.IJS_LIVE\s*=\s*(\[[\s\S]*?\]);/);
+    try { return m ? JSON.parse(m[1]) : []; } catch (x) { return []; }
+  }
+  function liveToHead(v, list) {
+    var json = JSON.stringify(list).replace(/</g, '\\u003c');
+    var block = LIVE_START + '\n<script>window.IJS_LIVE=' + json + ';</script>\n' + LIVE_END;
+    var i = v.indexOf(LIVE_START), j = v.indexOf(LIVE_END);
+    if (i >= 0 && j > i) return v.slice(0, i) + block + v.slice(j + LIVE_END.length);
+    return v.replace(/\s*$/, '') + '\n' + block + '\n';
+  }
+  function liveProducts() { // produtos das categorias de ao vivo, lidos do início
+    return getDoc('/').then(function (r) {
+      var out = [];
+      r.doc.querySelectorAll('h3').forEach(function (h) {
+        var box = h.parentElement && h.parentElement.parentElement;
+        var cat = box && box.querySelector('a[href*="/categories/"]');
+        var m = cat && cat.getAttribute('href').match(/\/categories\/(\d+)/);
+        if (!m || LIVE_CATS.indexOf(m[1]) < 0) return;
+        box.querySelectorAll('.poster a[href]').forEach(function (a) {
+          var mm = a.getAttribute('href').match(/^\/(\d+)-[^/#?]+/);
+          if (mm && !out.some(function (x) { return x.p === mm[1]; })) out.push({ p: mm[1], path: mm[0] });
+        });
+      });
+      var k = 0;
+      function worker() {
+        if (k >= out.length) return Promise.resolve();
+        var it = out[k++];
+        return probe(it.p, it.path).then(function (e) { it.n = e.n || it.path; }).then(worker);
+      }
+      return Promise.all([worker(), worker(), worker()]).then(function () { return out; });
+    });
+  }
+
+  var LIVE_ADMIN_CSS = '#ijs-live-admin{max-width:860px;padding:24px 0 48px}' +
+    '#ijs-live-admin h2{font-size:20px;font-weight:600;margin:0 0 4px}' +
+    '#ijs-live-admin p.ijs-sub{opacity:.7;margin:0 0 20px;font-size:14px}' +
+    '#ijs-live-admin .ijs-card{border-width:1px;border-style:solid;border-radius:14px;padding:18px;margin-bottom:18px}' +
+    '#ijs-live-admin .ijs-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}' +
+    '#ijs-live-admin label{display:block;font-size:13px;font-weight:600}' +
+    '#ijs-live-admin label span{display:block;margin-bottom:4px}' +
+    '#ijs-live-admin input,#ijs-live-admin select{width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit;font-size:14px}' +
+    '#ijs-live-admin select option{color:#111;background:#fff}' +
+    '#ijs-live-admin .ijs-span2{grid-column:1/-1}' +
+    '#ijs-live-admin .ijs-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}' +
+    '#ijs-live-admin button{padding:8px 16px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit}' +
+    '#ijs-live-admin button.ijs-primary{background:#14284f;border-color:#14284f;color:#fff}' +
+    '#ijs-live-admin table{width:100%;border-collapse:collapse;font-size:14px}' +
+    '#ijs-live-admin th,#ijs-live-admin td{text-align:left;padding:8px 6px;border-bottom:1px solid rgba(127,127,127,.18);vertical-align:top}' +
+    '#ijs-live-admin th{font-size:12px;opacity:.7;font-weight:600}' +
+    '#ijs-live-admin .ijs-past{opacity:.5}' +
+    '#ijs-live-admin .ijs-msg{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:rgba(34,160,90,.12);font-size:14px}' +
+    '#ijs-live-admin .ijs-msg[hidden]{display:none}';
+
+  function settingsPanel() {
+    if (location.pathname !== '/settings/academy/edit') return;
+    var head = document.querySelector('textarea[name*="layout_head_html"]');
+    var form = head && head.form;
+    var tabs = document.querySelectorAll('a.tab[href^="/settings/"]');
+    if (!form || !tabs.length || document.getElementById('ijs-live-tab')) return;
+    var last = tabs[tabs.length - 1], first = tabs[0];
+    var tab = last.cloneNode(true);
+    tab.id = 'ijs-live-tab';
+    tab.setAttribute('href', '/settings/academy/edit' + LIVE_HASH);
+    tab.setAttribute('aria-selected', 'false');
+    tab.setAttribute('data-turbo', 'false');
+    tab.textContent = 'Ao vivo';
+    last.parentNode.insertBefore(tab, last.nextSibling);
+
+    var panel = null;
+    function show(on) {
+      if (on && !panel) panel = buildPanel();
+      form.style.display = on ? 'none' : '';
+      if (panel) panel.style.display = on ? '' : 'none';
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      first.setAttribute('aria-selected', on ? 'false' : 'true');
+      var selCls = 'aria-selected';
+      void selCls;
+    }
+    tab.addEventListener('click', function (ev) { ev.preventDefault(); history.replaceState(null, '', LIVE_HASH); show(true); });
+    first.addEventListener('click', function (ev) {
+      if (location.hash === LIVE_HASH) { ev.preventDefault(); history.replaceState(null, '', location.pathname); show(false); }
+    });
+
+    function buildPanel() {
+      if (!document.getElementById('ijs-live-admin-css')) {
+        var st = document.createElement('style'); st.id = 'ijs-live-admin-css'; st.textContent = LIVE_ADMIN_CSS; document.head.appendChild(st);
+      }
+      var list = liveFromHead(head.value);
+      var p = document.createElement('div');
+      p.id = 'ijs-live-admin';
+      p.innerHTML =
+        '<h2>Encontros ao vivo</h2>' +
+        '<p class="ijs-sub">Aparecem numa faixa no início da área de membros, só para os alunos do produto escolhido, até o fim do encontro. Horários em Brasília (GMT-3).</p>' +
+        '<p class="ijs-msg" hidden></p>' +
+        '<div class="ijs-card bg-card border-border"><table><thead><tr><th>Quando</th><th>Produto</th><th>Título</th><th>Link</th><th></th></tr></thead><tbody></tbody></table></div>' +
+        '<div class="ijs-card bg-card border-border"><div class="ijs-grid">' +
+          '<label class="ijs-span2"><span>Produto</span><select data-f="p"><option value="">Carregando produtos…</option></select></label>' +
+          '<label><span>Data</span><input type="date" data-f="d"></label>' +
+          '<label><span>Hora (Brasília)</span><input type="time" data-f="hr" value="19:00"></label>' +
+          '<label><span>Duração (horas)</span><input type="number" min="0.5" step="0.5" value="2" data-f="h"></label>' +
+          '<label class="ijs-span2"><span>Título (opcional: usa o nome do produto)</span><input type="text" data-f="t"></label>' +
+          '<label class="ijs-span2"><span>Link da sala (opcional: o botão "Entrar na sala" aparece 1 h antes)</span><input type="url" placeholder="https://zoom.us/j/…" data-f="l"></label>' +
+        '</div><div class="ijs-btns"><button type="button" data-a="add">+ Adicionar encontro</button></div></div>' +
+        '<div class="ijs-btns"><button type="button" class="ijs-primary" data-a="save">Salvar avisos</button></div>';
+      form.parentNode.insertBefore(p, form.nextSibling);
+
+      var tbody = p.querySelector('tbody'), sel = p.querySelector('[data-f="p"]'), names = {};
+      function draw() {
+        var now = new Date();
+        list.sort(function (a, b) { return new Date(a.s) - new Date(b.s); });
+        tbody.innerHTML = list.length ? list.map(function (e, i) {
+          var past = liveEnd(e) <= now;
+          return '<tr class="' + (past ? 'ijs-past' : '') + '"><td>' + esc(fmtLive(new Date(e.s), 'pt')) + (past ? ' (encerrado)' : '') + '<br><small>' + esc(String(e.h || 2)) + ' h</small></td>' +
+            '<td>' + esc(names[e.p] || e.p) + '</td><td>' + esc(e.t || '') + '</td>' +
+            '<td>' + (e.l ? '<a href="' + esc(e.l) + '" target="_blank" rel="noopener">abrir</a>' : '—') + '</td>' +
+            '<td><button type="button" data-a="del" data-i="' + i + '">Remover</button></td></tr>';
+        }).join('') : '<tr><td colspan="5">Nenhum encontro cadastrado.</td></tr>';
+      }
+      function msg(t) { var m = p.querySelector('.ijs-msg'); m.textContent = t; m.hidden = !t; }
+      draw();
+      liveProducts().then(function (prods) {
+        prods.forEach(function (x) { names[x.p] = x.n; });
+        sel.innerHTML = '<option value="">Escolha o produto…</option>' + prods.map(function (x) {
+          return '<option value="' + x.p + '">' + esc(x.n) + '</option>'; }).join('');
+        draw();
+      }).catch(function () { sel.innerHTML = '<option value="">Não consegui ler os produtos</option>'; });
+
+      p.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-a]'); if (!b) return;
+        var a = b.getAttribute('data-a');
+        if (a === 'del') { list.splice(+b.getAttribute('data-i'), 1); draw(); msg('Encontro removido. Clique em "Salvar avisos" para publicar.'); }
+        if (a === 'add') {
+          var f = function (k) { return p.querySelector('[data-f="' + k + '"]').value.trim(); };
+          if (!f('p') || !f('d') || !f('hr')) { msg('Escolha o produto, a data e a hora.'); return; }
+          var link = f('l');
+          if (link && !/^https?:\/\//i.test(link)) { msg('O link da sala precisa começar com https://'); return; }
+          list.push({ p: f('p'), s: f('d') + 'T' + f('hr') + ':00-03:00', h: Number(f('h')) || 2, l: link, t: f('t') || names[f('p')] || '' });
+          ['d', 't', 'l'].forEach(function (k) { p.querySelector('[data-f="' + k + '"]').value = ''; });
+          draw(); msg('Encontro adicionado. Clique em "Salvar avisos" para publicar.');
+        }
+        if (a === 'save') {
+          head.value = liveToHead(head.value, list);
+          head.dispatchEvent(new Event('input', { bubbles: true }));
+          try { sessionStorage.setItem('ijs_live_saved', '1'); } catch (x) {}
+          b.disabled = true; b.textContent = 'Salvando…';
+          if (form.requestSubmit) form.requestSubmit(); else form.submit();
+        }
+      });
+      return p;
+    }
+
+    var saved = false;
+    try { saved = sessionStorage.getItem('ijs_live_saved') === '1'; sessionStorage.removeItem('ijs_live_saved'); } catch (x) {}
+    if (location.hash === LIVE_HASH || saved) {
+      if (saved) history.replaceState(null, '', LIVE_HASH);
+      show(true);
+      if (saved) { var m = panel.querySelector('.ijs-msg'); m.textContent = 'Avisos salvos. Os alunos veem a mudança na próxima vez que abrirem a área de membros.'; m.hidden = false; }
+    }
+  }
+
+  function run() { dedupeBreadcrumb(); renderLive(); renderHero(); settingsPanel(); }
   document.addEventListener('turbo:load', run);
   document.addEventListener('turbo:render', run);
   if (document.readyState !== 'loading') run();
