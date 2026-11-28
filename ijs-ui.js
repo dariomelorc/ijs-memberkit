@@ -704,6 +704,15 @@
     var m = v.slice(i, j).match(/window\.IJS_LIVE\s*=\s*(\[[\s\S]*?\]);/);
     try { return m ? JSON.parse(m[1]) : []; } catch (x) { return []; }
   }
+  function liveSort(arr) { return arr.slice().sort(function (a, b) { return new Date(a.s) - new Date(b.s); }); }
+  function serverHead() { // campo head como está gravado no servidor agora
+    return fetch('/settings/academy/edit', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.text(); })
+      .then(function (h) {
+        var t = new DOMParser().parseFromString(h, 'text/html').querySelector('textarea[name*="layout_head_html"]');
+        return t ? t.value : null;
+      }).catch(function () { return null; });
+  }
   function liveToHead(v, list) {
     var json = JSON.stringify(list).replace(/</g, '\\u003c');
     var block = LIVE_START + '\n<script>window.IJS_LIVE=' + json + ';</script>\n' + LIVE_END;
@@ -752,7 +761,8 @@
     '#ijs-live-admin th{font-size:12px;opacity:.7;font-weight:600}' +
     '#ijs-live-admin .ijs-past{opacity:.5}' +
     '#ijs-live-admin .ijs-msg{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:rgba(34,160,90,.12);font-size:14px}' +
-    '#ijs-live-admin .ijs-msg[hidden]{display:none}';
+    '#ijs-live-admin .ijs-msg[hidden],#ijs-live-admin .ijs-dirty[hidden]{display:none}' +
+    '#ijs-live-admin .ijs-dirty{font-size:14px;font-weight:600;color:#b45309}';
 
   function settingsPanel() {
     if (location.pathname !== '/settings/academy/edit') return;
@@ -789,6 +799,17 @@
         var st = document.createElement('style'); st.id = 'ijs-live-admin-css'; st.textContent = LIVE_ADMIN_CSS; document.head.appendChild(st);
       }
       var list = liveFromHead(head.value);
+      list = liveSort(list);
+      var baseJson = JSON.stringify(list); // lista como estava no servidor quando a página abriu
+      // Aviso ao sair da página com alterações não salvas
+      var leaving = false;
+      window.addEventListener('beforeunload', function (ev) {
+        if (!leaving && document.body.contains(p) && isDirty()) { ev.preventDefault(); ev.returnValue = ''; }
+      });
+      document.addEventListener('turbo:before-visit', function (ev) {
+        if (!leaving && document.body.contains(p) && isDirty() &&
+            !confirm('Há encontros ao vivo não salvos. Sair sem salvar?')) ev.preventDefault();
+      });
       var p = document.createElement('div');
       p.id = 'ijs-live-admin';
       p.innerHTML =
@@ -804,12 +825,17 @@
           '<label><span>Duração (horas)</span><input type="number" min="0.5" step="0.5" value="2" data-f="h"></label>' +
           '<label class="ijs-span2"><span>Título (opcional: usa o nome do produto)</span><input type="text" data-f="t"></label>' +
           '<label class="ijs-span2"><span>Link da sala (opcional: o botão "Entrar na sala" aparece 1 h antes)</span><input type="url" placeholder="https://zoom.us/j/…" data-f="l"></label>' +
-        '</div><div class="ijs-btns"><button type="button" data-a="add">+ Adicionar encontro</button></div></div>' +
-        '<div class="ijs-btns"><button type="button" class="ijs-primary" data-a="save">Salvar avisos</button></div>';
+        '</div><div class="ijs-btns"><button type="button" data-a="add">+ Adicionar encontro</button>' +
+          '<button type="button" data-a="cancel" hidden>Cancelar edição</button></div></div>' +
+        '<div class="ijs-btns" style="align-items:center"><button type="button" class="ijs-primary" data-a="save">Salvar avisos</button>' +
+          '<span class="ijs-dirty" hidden>⚠️ Há alterações não salvas. Clique em "Salvar avisos" para publicar.</span></div>';
       form.parentNode.insertBefore(p, form.nextSibling);
 
       var tbody = p.querySelector('tbody'), sel = p.querySelector('[data-f="p"]'), names = {};
+      function isDirty() { return JSON.stringify(list) !== baseJson; }
       function draw() {
+        var dEl = p.querySelector('.ijs-dirty');
+        if (dEl) dEl.hidden = !isDirty();
         var now = new Date();
         list.sort(function (a, b) { return new Date(a.s) - new Date(b.s); });
         tbody.innerHTML = list.length ? list.map(function (e, i) {
@@ -817,7 +843,8 @@
           return '<tr class="' + (past ? 'ijs-past' : '') + '"><td>' + esc(fmtLive(new Date(e.s), 'pt', e.z)) + ' <small>(' + esc(zoneLabel(e.z)) + ')</small>' + (past ? ' (encerrado)' : '') + '<br><small>' + esc(String(e.h || 2)) + ' h</small></td>' +
             '<td>' + esc(names[e.p] || e.p) + '</td><td>' + esc(e.t || '') + '</td>' +
             '<td>' + (e.l ? '<a href="' + esc(e.l) + '" target="_blank" rel="noopener">abrir</a>' : '—') + '</td>' +
-            '<td><button type="button" data-a="del" data-i="' + i + '">Remover</button></td></tr>';
+            '<td style="white-space:nowrap"><button type="button" data-a="edit" data-i="' + i + '">Editar</button> ' +
+            '<button type="button" data-a="del" data-i="' + i + '">Remover</button></td></tr>';
         }).join('') : '<tr><td colspan="5">Nenhum encontro cadastrado.</td></tr>';
       }
       function msg(t) { var m = p.querySelector('.ijs-msg'); m.textContent = t; m.hidden = !t; }
@@ -831,6 +858,28 @@
 
       // Lê o formulário e adiciona o encontro à lista. Retorna 'added', 'empty' (nada preenchido),
       // 'partial' (faltam produto/data/hora) ou 'error' (link inválido).
+      var editIdx = -1;
+      function setEditing(i) {
+        editIdx = i;
+        var addB = p.querySelector('[data-a="add"]'), canB = p.querySelector('[data-a="cancel"]');
+        addB.textContent = i >= 0 ? 'Atualizar encontro' : '+ Adicionar encontro';
+        canB.hidden = i < 0;
+      }
+      function partsIn(iso, z) { // data e hora do encontro no fuso cadastrado: ["2026-12-08", "19:00"]
+        var o = {}; 
+        new Intl.DateTimeFormat('en-CA', { timeZone: z || 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).forEach(function (x) { o[x.type] = x.value; });
+        return [o.year + '-' + o.month + '-' + o.day, o.hour + ':' + o.minute];
+      }
+      function fillForm(e) {
+        var dt = partsIn(e.s, e.z);
+        var setv = function (k, v) { p.querySelector('[data-f="' + k + '"]').value = v; };
+        setv('p', e.p); setv('d', dt[0]); setv('hr', dt[1]); setv('z', e.z || 'America/Sao_Paulo');
+        setv('h', String(e.h || 2)); setv('t', e.t || ''); setv('l', e.l || '');
+      }
+      function clearForm() {
+        ['p', 'd', 't', 'l'].forEach(function (k) { p.querySelector('[data-f="' + k + '"]').value = ''; });
+      }
       function addFromForm(onSave) {
         var f = function (k) { return p.querySelector('[data-f="' + k + '"]').value.trim(); };
         var any = f('p') || f('d') || f('t') || f('l');
@@ -841,7 +890,9 @@
         var link = f('l');
         if (link && !/^https?:\/\//i.test(link)) { msg('O link da sala precisa começar com https://'); return 'error'; }
         var z = f('z') || 'America/Sao_Paulo';
-        list.push({ p: f('p'), s: f('d') + 'T' + f('hr') + ':00' + zoneOffset(z, f('d'), f('hr')), z: z, h: Number(f('h')) || 2, l: link, t: f('t') || names[f('p')] || '' });
+        var ev = { p: f('p'), s: f('d') + 'T' + f('hr') + ':00' + zoneOffset(z, f('d'), f('hr')), z: z, h: Number(f('h')) || 2, l: link, t: f('t') || names[f('p')] || '' };
+        if (editIdx >= 0 && list[editIdx]) list[editIdx] = ev; else list.push(ev);
+        setEditing(-1);
         ['d', 't', 'l'].forEach(function (k) { p.querySelector('[data-f="' + k + '"]').value = ''; });
         p.querySelector('[data-f="p"]').value = '';
         draw();
@@ -850,38 +901,81 @@
       p.addEventListener('click', function (ev) {
         var b = ev.target.closest('button[data-a]'); if (!b) return;
         var a = b.getAttribute('data-a');
-        if (a === 'del') { list.splice(+b.getAttribute('data-i'), 1); draw(); msg('Encontro removido. Clique em "Salvar avisos" para publicar.'); }
+        if (a === 'del') {
+          var di = +b.getAttribute('data-i');
+          list.splice(di, 1);
+          if (editIdx === di) { setEditing(-1); clearForm(); } else if (editIdx > di) editIdx--;
+          draw(); msg('Encontro removido. Clique em "Salvar avisos" para publicar.');
+        }
+        if (a === 'edit') {
+          var ei = +b.getAttribute('data-i');
+          fillForm(list[ei]); setEditing(ei);
+          msg('Editando o encontro: altere os campos (ex.: o link da sala) e clique em "Atualizar encontro" e depois em "Salvar avisos".');
+          p.querySelector('[data-f="p"]').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        if (a === 'cancel') { setEditing(-1); clearForm(); msg(''); }
         if (a === 'add') {
           var r = addFromForm();
           if (r === 'empty') msg('Escolha o produto, a data e a hora.');
-          else if (r === 'added') msg('Encontro adicionado. Clique em "Salvar avisos" para publicar.');
+          else if (r === 'added') msg('Encontro salvo na lista. Clique em "Salvar avisos" para publicar.');
         }
         if (a === 'save') {
           // se houver um encontro preenchido e ainda não adicionado, inclui antes de salvar
           var r2 = addFromForm(true);
           if (r2 === 'error' || r2 === 'partial') return;
-          head.value = liveToHead(head.value, list);
-          head.dispatchEvent(new Event('input', { bubbles: true }));
-          try { sessionStorage.setItem('ijs_live_saved', String(Date.now())); } catch (x) {}
           b.disabled = true; b.textContent = 'Salvando…';
-          if (form.requestSubmit) form.requestSubmit(); else form.submit();
+          // Busca a versão atual do servidor: se a lista mudou desde que a página abriu
+          // (outra aba ou outra pessoa), não sobrescreve.
+          serverHead().then(function (fresh) {
+            if (fresh === null) throw new Error('sem resposta');
+            if (JSON.stringify(liveSort(liveFromHead(fresh))) !== baseJson) {
+              b.disabled = false; b.textContent = 'Salvar avisos';
+              msg('A lista de encontros foi alterada em outra aba (ou por outra pessoa) depois que esta página abriu. Para não apagar nada, nada foi salvo: recarregue a página e refaça a alteração.');
+              return;
+            }
+            leaving = true;
+            head.value = liveToHead(fresh, list); // usa o head atual do servidor como base
+            head.dispatchEvent(new Event('input', { bubbles: true }));
+            try { sessionStorage.setItem('ijs_live_saved', JSON.stringify({ t: Date.now(), list: list })); } catch (x) {}
+            if (form.requestSubmit) form.requestSubmit(); else form.submit();
+          }).catch(function () {
+            b.disabled = false; b.textContent = 'Salvar avisos';
+            msg('Não consegui conferir a versão atual no servidor. Verifique a conexão e tente de novo.');
+          });
         }
       });
+      p.__setList = function (arr, serverJson) { list = arr; if (serverJson) baseJson = serverJson; draw(); };
+      p.__msg = msg;
       return p;
     }
 
     // Depois de "Salvar avisos" o Memberkit recarrega a página (às vezes renderiza duas vezes):
     // por 20 s, toda renderização desta página reabre a aba "Ao vivo" com a mensagem de confirmação.
-    var saved = false;
+    var saved = false, expected = null;
     try {
-      var ts = Number(sessionStorage.getItem('ijs_live_saved') || 0);
-      saved = ts > 0 && Date.now() - ts < 20000;
-      if (ts && !saved) sessionStorage.removeItem('ijs_live_saved');
+      var st = JSON.parse(sessionStorage.getItem('ijs_live_saved') || 'null');
+      saved = !!(st && st.t && Date.now() - st.t < 20000);
+      if (saved) expected = st.list || [];
+      else if (st) sessionStorage.removeItem('ijs_live_saved');
     } catch (x) {}
     if (location.hash === LIVE_HASH || saved) {
       if (saved) history.replaceState(null, '', LIVE_HASH);
       show(true);
-      if (saved) { var m = panel.querySelector('.ijs-msg'); var n = liveFromHead(head.value).length; m.textContent = 'Avisos salvos (' + n + (n === 1 ? ' encontro' : ' encontros') + ' na lista). Os alunos veem a mudança na próxima vez que abrirem a área de membros.'; m.hidden = false; }
+      if (saved) {
+        // Confere no servidor se a lista gravada é a que foi enviada
+        panel.__msg('Conferindo o salvamento…');
+        serverHead().then(function (fresh) {
+          var got = fresh === null ? null : JSON.stringify(liveSort(liveFromHead(fresh)));
+          if (got === JSON.stringify(liveSort(expected))) {
+            try { sessionStorage.removeItem('ijs_live_saved'); } catch (x) {}
+            var n = expected.length;
+            panel.__msg('Avisos salvos (' + n + (n === 1 ? ' encontro' : ' encontros') + ' na lista). Os alunos veem a mudança na próxima vez que abrirem a área de membros.');
+          } else {
+            panel.__setList(expected, got);
+            panel.__msg('Atenção: o Memberkit não confirmou o salvamento. A sua lista continua aqui; confira e clique em "Salvar avisos" de novo. Se o problema continuar, veja se há erro na aba "Área de membros".');
+          }
+        });
+      }
     }
   }
 
