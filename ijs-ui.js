@@ -1010,6 +1010,120 @@
     group.insertBefore(b, bell || null);
   }
 
+  /* ---------- 6. Aula: conclusão automática (90%) e "Próxima aula" no fim do vídeo ----------
+   * O player vturb avisa a página por mensagens:
+   *   videoLoadedmetadata {duration}  ·  videoTimeUpdate {time}  ·  videoPlay  ·  videoPause
+   * - Ao passar de 90% do vídeo, envia em segundo plano o mesmo formulário do botão
+   *   "Marcar como concluído" (sem recarregar a página nem parar o vídeo).
+   * - No fim do vídeo, mostra o cartão "Próxima aula" com contagem de 8 s, "Ir agora" e "Cancelar".
+   *   Usa o link "Próximo" das setas da aula (nativas ou do ijs-nav). */
+  var DONE_AT = 0.9, NEXT_SECONDS = 8;
+  var vt = { path: '', dur: {}, done: false, shown: false, timer: null };
+  function vtReset() {
+    if (vt.timer) clearInterval(vt.timer);
+    var card = document.getElementById('ijs-next'); if (card) card.remove();
+    vt = { path: location.pathname, dur: {}, done: false, shown: false, timer: null };
+  }
+  function onLessonPage() { return /^\/\d+-[^/]+\/\d+-[^/]+\/?$/.test(location.pathname); }
+  function toast(text) {
+    var t = document.createElement('div');
+    t.className = 'ijs-toast';
+    t.innerHTML = '<span>✓</span> <span>' + esc(text) + '</span>';
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;background:#14284f;color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.25);transition:opacity .4s';
+    document.body.appendChild(t);
+    setTimeout(function () { t.style.opacity = '0'; }, 2600);
+    setTimeout(function () { t.remove(); }, 3200);
+  }
+  function autoComplete() {
+    if (vt.done) return;
+    vt.done = true;
+    var form = document.querySelector('form[action$="/complete"]');
+    if (!form) return; // já concluída (ou aula sem botão)
+    var path = location.pathname;
+    fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin',
+      headers: { 'Accept': 'text/vnd.turbo-stream.html, text/html, application/xhtml+xml' } })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        // atualiza o botão na tela com a versão nova da página (mostra "Concluído")
+        return getDoc(path).then(function (res) {
+          if (location.pathname !== path) return;
+          var oldBox = form.parentElement;
+          var nf = res.doc.querySelector('form[action$="/complete"]');
+          if (nf) return; // servidor não registrou: não mexe
+          var cls = oldBox && oldBox.className;
+          var nb = cls && [].slice.call(res.doc.querySelectorAll('div')).filter(function (d) {
+            return d.className === cls && /conclu|complet/i.test(d.textContent);
+          })[0];
+          if (nb && oldBox) oldBox.innerHTML = nb.innerHTML;
+          toast('Aula marcada como concluída');
+        });
+      }).catch(function () { vt.done = false; }); // tenta de novo na próxima atualização do tempo
+  }
+  function nextLink() {
+    var book = document.querySelector('svg path[d^="M12 6.253"]');
+    var bar = book && book.closest('div.flex.flex-col');
+    var as = bar ? bar.querySelectorAll('a[href]') : document.querySelectorAll('a[href]');
+    for (var i = 0; i < as.length; i++) {
+      var t = (as[i].getAttribute('title') || '') + ' ' + (as[i].getAttribute('aria-label') || '');
+      if (/Próximo|Siguiente|Next/i.test(t) && /^\/\d+-[^/]+\/\d+-/.test(as[i].getAttribute('href'))) return as[i].getAttribute('href');
+    }
+    return '';
+  }
+  function showNext() {
+    if (vt.shown) return;
+    var href = nextLink();
+    if (!href) return;
+    vt.shown = true;
+    var card = document.createElement('div');
+    card.id = 'ijs-next';
+    card.className = 'bg-card text-foreground border-border';
+    card.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:60;width:min(340px,calc(100vw - 32px));border-width:1px;border-style:solid;border-radius:16px;padding:16px 18px;box-shadow:0 16px 40px rgba(0,0,0,.25);font-size:14px';
+    card.innerHTML =
+      '<div style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.7;margin-bottom:6px"><span>Próxima aula</span></div>' +
+      '<div class="ijs-next-title" style="font-weight:600;font-size:15px;line-height:1.35;margin-bottom:12px">…</div>' +
+      '<div style="height:4px;border-radius:4px;background:rgba(127,127,127,.2);overflow:hidden;margin-bottom:12px"><i class="ijs-next-bar" style="display:block;height:100%;width:0;background:#2a52a8;transition:width 1s linear"></i></div>' +
+      '<div style="display:flex;gap:8px;align-items:center">' +
+        '<a href="' + esc(href) + '" class="ijs-next-go" style="background:#14284f;color:#fff;border-radius:999px;padding:8px 16px;font-weight:600;text-decoration:none">▶ <span>Ir agora</span></a>' +
+        '<button type="button" class="ijs-next-cancel" style="border:1px solid rgba(127,127,127,.35);border-radius:999px;padding:7px 14px;background:transparent;color:inherit;font-weight:600;cursor:pointer"><span>Cancelar</span></button>' +
+        '<span class="ijs-next-count" style="margin-left:auto;opacity:.7"></span>' +
+      '</div>';
+    document.body.appendChild(card);
+    getDoc(href).then(function (r) { var tt = card.querySelector('.ijs-next-title'); if (tt) tt.textContent = lessonTitle(r.doc); })
+      .catch(function () { var tt = card.querySelector('.ijs-next-title'); if (tt) tt.textContent = ''; });
+    var left = NEXT_SECONDS, bar = card.querySelector('.ijs-next-bar'), cnt = card.querySelector('.ijs-next-count');
+    function tick() {
+      cnt.innerHTML = '<span>em ' + left + ' s</span>';
+      bar.style.width = Math.round((NEXT_SECONDS - left) / NEXT_SECONDS * 100) + '%';
+      if (left <= 0) { clearInterval(vt.timer); vt.timer = null; card.remove(); go(href); }
+      left--;
+    }
+    tick();
+    vt.timer = setInterval(tick, 1000);
+    card.querySelector('.ijs-next-cancel').addEventListener('click', function () {
+      if (vt.timer) clearInterval(vt.timer); vt.timer = null; card.remove();
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (!/converteai\.net|vturb/.test(e.origin || '')) return;
+    var d = e.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
+    if (!d || !d.type || !onLessonPage()) return;
+    if (vt.path !== location.pathname) vtReset();
+    var id = d.id || 'player', p = d.payload || {};
+    if (d.type === 'videoLoadedmetadata' && p.duration) vt.dur[id] = Number(p.duration);
+    if (d.type === 'videoPlay' && vt.shown && document.getElementById('ijs-next')) { // voltou a assistir: cancela
+      if (vt.timer) clearInterval(vt.timer); vt.timer = null; document.getElementById('ijs-next').remove(); vt.shown = false;
+    }
+    var dur = vt.dur[id];
+    if (d.type === 'videoTimeUpdate' && dur && p.time != null) {
+      var t = Number(p.time);
+      if (t >= dur * DONE_AT) autoComplete();
+      if (t >= dur - 1) { autoComplete(); showNext(); }
+    }
+    if (d.type === 'videoEnded' || d.type === 'videoEnd') { autoComplete(); showNext(); }
+  });
+  document.addEventListener('turbo:before-render', function () { vtReset(); });
+
   function run() { dedupeBreadcrumb(); themeButton(); renderLive(); renderHero(); settingsPanel(); }
   document.addEventListener('turbo:load', run);
   document.addEventListener('turbo:render', run);
