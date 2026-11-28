@@ -829,24 +829,40 @@
         draw();
       }).catch(function () { sel.innerHTML = '<option value="">Não consegui ler os produtos</option>'; });
 
+      // Lê o formulário e adiciona o encontro à lista. Retorna 'added', 'empty' (nada preenchido),
+      // 'partial' (faltam produto/data/hora) ou 'error' (link inválido).
+      function addFromForm(onSave) {
+        var f = function (k) { return p.querySelector('[data-f="' + k + '"]').value.trim(); };
+        var any = f('p') || f('d') || f('t') || f('l');
+        if (!f('p') || !f('d') || !f('hr')) {
+          if (onSave && any) { msg('Para salvar o encontro preenchido, escolha o produto, a data e a hora.'); return 'partial'; }
+          return 'empty';
+        }
+        var link = f('l');
+        if (link && !/^https?:\/\//i.test(link)) { msg('O link da sala precisa começar com https://'); return 'error'; }
+        var z = f('z') || 'America/Sao_Paulo';
+        list.push({ p: f('p'), s: f('d') + 'T' + f('hr') + ':00' + zoneOffset(z, f('d'), f('hr')), z: z, h: Number(f('h')) || 2, l: link, t: f('t') || names[f('p')] || '' });
+        ['d', 't', 'l'].forEach(function (k) { p.querySelector('[data-f="' + k + '"]').value = ''; });
+        p.querySelector('[data-f="p"]').value = '';
+        draw();
+        return 'added';
+      }
       p.addEventListener('click', function (ev) {
         var b = ev.target.closest('button[data-a]'); if (!b) return;
         var a = b.getAttribute('data-a');
         if (a === 'del') { list.splice(+b.getAttribute('data-i'), 1); draw(); msg('Encontro removido. Clique em "Salvar avisos" para publicar.'); }
         if (a === 'add') {
-          var f = function (k) { return p.querySelector('[data-f="' + k + '"]').value.trim(); };
-          if (!f('p') || !f('d') || !f('hr')) { msg('Escolha o produto, a data e a hora.'); return; }
-          var link = f('l');
-          if (link && !/^https?:\/\//i.test(link)) { msg('O link da sala precisa começar com https://'); return; }
-          var z = f('z') || 'America/Sao_Paulo';
-          list.push({ p: f('p'), s: f('d') + 'T' + f('hr') + ':00' + zoneOffset(z, f('d'), f('hr')), z: z, h: Number(f('h')) || 2, l: link, t: f('t') || names[f('p')] || '' });
-          ['d', 't', 'l'].forEach(function (k) { p.querySelector('[data-f="' + k + '"]').value = ''; });
-          draw(); msg('Encontro adicionado. Clique em "Salvar avisos" para publicar.');
+          var r = addFromForm();
+          if (r === 'empty') msg('Escolha o produto, a data e a hora.');
+          else if (r === 'added') msg('Encontro adicionado. Clique em "Salvar avisos" para publicar.');
         }
         if (a === 'save') {
+          // se houver um encontro preenchido e ainda não adicionado, inclui antes de salvar
+          var r2 = addFromForm(true);
+          if (r2 === 'error' || r2 === 'partial') return;
           head.value = liveToHead(head.value, list);
           head.dispatchEvent(new Event('input', { bubbles: true }));
-          try { sessionStorage.setItem('ijs_live_saved', '1'); } catch (x) {}
+          try { sessionStorage.setItem('ijs_live_saved', String(list.length)); } catch (x) {}
           b.disabled = true; b.textContent = 'Salvando…';
           if (form.requestSubmit) form.requestSubmit(); else form.submit();
         }
@@ -854,12 +870,12 @@
       return p;
     }
 
-    var saved = false;
-    try { saved = sessionStorage.getItem('ijs_live_saved') === '1'; sessionStorage.removeItem('ijs_live_saved'); } catch (x) {}
+    var saved = false, savedN = null;
+    try { savedN = sessionStorage.getItem('ijs_live_saved'); saved = savedN !== null; sessionStorage.removeItem('ijs_live_saved'); } catch (x) {}
     if (location.hash === LIVE_HASH || saved) {
       if (saved) history.replaceState(null, '', LIVE_HASH);
       show(true);
-      if (saved) { var m = panel.querySelector('.ijs-msg'); m.textContent = 'Avisos salvos. Os alunos veem a mudança na próxima vez que abrirem a área de membros.'; m.hidden = false; }
+      if (saved) { var m = panel.querySelector('.ijs-msg'); var n = liveFromHead(head.value).length; m.textContent = 'Avisos salvos (' + n + (n === 1 ? ' encontro' : ' encontros') + ' na lista). Os alunos veem a mudança na próxima vez que abrirem a área de membros.'; m.hidden = false; }
     }
   }
 
