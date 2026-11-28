@@ -5,7 +5,7 @@
  */
 
 /* ===== 1. Dicionário extra (lido pela tradução da plataforma) ===== */
-window.__ijsX = {"Aula marcada como concluída":"Clase marcada como completada","Próxima aula":"Próxima clase","Ir agora":"Ir ahora","Ao vivo":"En vivo","Acontecendo agora":"En vivo ahora","Adicionar à agenda":"Agregar al calendario","Entrar na sala":"Entrar a la sala","Google Agenda":"Google Calendar","Seus cursos":"Tus cursos","Ver progresso de":"Ver progreso de","Treinamento LumiFat (Módulos 1 a 7)":"Entrenamiento LumiFat (Módulos 1 a 7)","Curso concluído":"Curso completado","Continue de onde parou":"Continúa donde lo dejaste","Continuar aula":"Continuar clase","Ver todas as aulas":"Ver todas las clases","Seu progresso":"Tu progreso","Treinamento LumiFat":"Entrenamiento LumiFat","Treinamento concluído":"Entrenamiento completado","Parabéns, você concluiu todas as aulas!":"¡Felicitaciones, completaste todas las clases!","Ver certificado":"Ver certificado","Seu certificado é liberado automaticamente ao concluir 100% das aulas.":"Tu certificado se libera automáticamente al completar el 100% de las clases.","Compare seu progresso com outros participantes":"Compara tu progreso con otros participantes","Todas as turmas matriculadas":"Todas las clases matriculadas","Todas as pontuações acumuladas":"Todas las puntuaciones acumuladas","Avaliações":"Evaluaciones","Pontuações":"Puntuaciones","Acompanhamento":"Seguimiento","Progresso nos cursos":"Progreso en los cursos","Nenhum conteúdo em andamento.":"Ningún contenido en curso.","Pontuações avulsas":"Puntuaciones extra","Pontos extras conquistados":"Puntos extra obtenidos","Quizzes respondidos":"Cuestionarios respondidos","Histórico de tentativas":"Historial de intentos","Nenhum quiz respondido até o momento.":"Ningún cuestionario respondido hasta el momento.","Feed de atividades":"Actividad reciente","Histórico de ações recentes":"Historial de acciones recientes","Nenhuma atividade recente.":"Ninguna actividad reciente.","Digite as palavras-chave":"Escribe las palabras clave","Aulas":"Clases","Pesquisa":"Búsqueda","Aula":"Clase","Nenhum conteúdo correspondente.":"Ningún contenido coincide con tu búsqueda.","Verifique sua ortografia ou tente palavras-chave diferentes.":"Revisa la ortografía o prueba con otras palabras clave.","Conquiste mais pontos de experiência postando comentários relevantes, avaliando e concluindo todas as aulas. Se esforce para ir até a linha de chegada e concluir seu curso com máximo de aproveitamento.":"Gana más puntos de experiencia publicando comentarios relevantes, evaluando y completando todas las clases. Esfuérzate por llegar a la meta y terminar tu curso aprovechándolo al máximo."};
+window.__ijsX = {"Carregando cursos…":"Cargando cursos…","Não foi possível carregar os cursos.":"No fue posible cargar los cursos.","Aula marcada como concluída":"Clase marcada como completada","Próxima aula":"Próxima clase","Ir agora":"Ir ahora","Ao vivo":"En vivo","Acontecendo agora":"En vivo ahora","Adicionar à agenda":"Agregar al calendario","Entrar na sala":"Entrar a la sala","Google Agenda":"Google Calendar","Seus cursos":"Tus cursos","Ver progresso de":"Ver progreso de","Treinamento LumiFat (Módulos 1 a 7)":"Entrenamiento LumiFat (Módulos 1 a 7)","Curso concluído":"Curso completado","Continue de onde parou":"Continúa donde lo dejaste","Continuar aula":"Continuar clase","Ver todas as aulas":"Ver todas las clases","Seu progresso":"Tu progreso","Treinamento LumiFat":"Entrenamiento LumiFat","Treinamento concluído":"Entrenamiento completado","Parabéns, você concluiu todas as aulas!":"¡Felicitaciones, completaste todas las clases!","Ver certificado":"Ver certificado","Seu certificado é liberado automaticamente ao concluir 100% das aulas.":"Tu certificado se libera automáticamente al completar el 100% de las clases.","Compare seu progresso com outros participantes":"Compara tu progreso con otros participantes","Todas as turmas matriculadas":"Todas las clases matriculadas","Todas as pontuações acumuladas":"Todas las puntuaciones acumuladas","Avaliações":"Evaluaciones","Pontuações":"Puntuaciones","Acompanhamento":"Seguimiento","Progresso nos cursos":"Progreso en los cursos","Nenhum conteúdo em andamento.":"Ningún contenido en curso.","Pontuações avulsas":"Puntuaciones extra","Pontos extras conquistados":"Puntos extra obtenidos","Quizzes respondidos":"Cuestionarios respondidos","Histórico de tentativas":"Historial de intentos","Nenhum quiz respondido até o momento.":"Ningún cuestionario respondido hasta el momento.","Feed de atividades":"Actividad reciente","Histórico de ações recentes":"Historial de acciones recientes","Nenhuma atividade recente.":"Ninguna actividad reciente.","Digite as palavras-chave":"Escribe las palabras clave","Aulas":"Clases","Pesquisa":"Búsqueda","Aula":"Clase","Nenhum conteúdo correspondente.":"Ningún contenido coincide con tu búsqueda.","Verifique sua ortografia ou tente palavras-chave diferentes.":"Revisa la ortografía o prueba con otras palabras clave.","Conquiste mais pontos de experiência postando comentários relevantes, avaliando e concluindo todas as aulas. Se esforce para ir até a linha de chegada e concluir seu curso com máximo de aproveitamento.":"Gana más puntos de experiencia publicando comentarios relevantes, evaluando y completando todas las clases. Esfuérzate por llegar a la meta y terminar tu curso aprovechándolo al máximo."};
 window.__ijsP = (function () {
   var M = {janeiro:'enero',fevereiro:'febrero','março':'marzo',abril:'abril',maio:'mayo',junho:'junio',julho:'julio',agosto:'agosto',setembro:'septiembre',outubro:'octubre',novembro:'noviembre',dezembro:'diciembre'};
   return [
@@ -193,17 +193,21 @@ window.__ijsP = (function () {
   var cached = null;
   try { cached = JSON.parse(read(CACHE_KEY) || 'null'); } catch (e) {}
 
+  function langFromDoc(d) { // lê o idioma a partir da página inicial (produtos do aluno)
+    if (d.querySelector('a[href^="/settings/academy"]')) return 'pt'; // administrador: sempre português
+    var has = ES_PRODUCTS.some(function (id) { return d.querySelector('a[href^="/' + id + '-"], a[href="/' + id + '"]'); });
+    return has ? 'es' : 'pt';
+  }
   function detect() {
     return fetch('/', { credentials: 'same-origin' }).then(function (r) {
       if (/sign_in|login|entrar/i.test(r.url)) return null; // não logado: mantém o que já sabia
-      return r.text().then(function (html) {
-        var d = new DOMParser().parseFromString(html, 'text/html');
-        if (d.querySelector('a[href^="/settings/academy"]')) return 'pt'; // administrador: sempre português
-        var has = ES_PRODUCTS.some(function (id) { return d.querySelector('a[href^="/' + id + '-"], a[href="/' + id + '"]'); });
-        return has ? 'es' : 'pt';
-      });
+      return r.text().then(function (html) { return langFromDoc(new DOMParser().parseFromString(html, 'text/html')); });
     }).catch(function () { return null; });
   }
+  // Performance: a página inicial só é buscada no máximo uma vez por sessão do navegador.
+  var CHECK_KEY = 'ijs_lang_checked';
+  function sessGet() { try { return sessionStorage.getItem(CHECK_KEY); } catch (e) { return null; } }
+  function sessSet(v) { try { if (v) sessionStorage.setItem(CHECK_KEY, '1'); else sessionStorage.removeItem(CHECK_KEY); } catch (e) {} }
 
   /* ===== TRADUÇÃO ===== */
   var SKIP = 'script,style,textarea,code,pre,iframe,[contenteditable],trix-editor,.trix-content,[data-ijs-notranslate]';
@@ -298,13 +302,22 @@ window.__ijsP = (function () {
   document.addEventListener('turbo:render', function () { stopEs(); run(); });
   document.addEventListener('turbo:frame-load', function (e) { if (lang === 'es') walk(e.target); });
 
-  // Refaz a detecção a cada carregamento completo (login, troca de conta no mesmo navegador);
-  // o último resultado já foi aplicado acima, então não há espera para o aluno
-  if (!forced) {
-    detect().then(function (d) {
-      if (!d) return;
-      store(CACHE_KEY, JSON.stringify({ lang: d, t: Date.now() }));
-      if (d !== lang) { lang = d; run(); }
-    });
+  // Confirma o idioma sem custo extra sempre que possível (o último resultado já foi aplicado acima):
+  //  - tela de login/senha: zera a sessão (o próximo login, mesmo de outra conta, detecta de novo);
+  //  - página inicial: lê a própria página aberta, sem buscar nada;
+  //  - outras páginas: busca a página inicial só uma vez por sessão.
+  function apply(d) {
+    if (!d) return;
+    sessSet(true);
+    store(CACHE_KEY, JSON.stringify({ lang: d, t: Date.now() }));
+    if (d !== lang) { lang = d; run(); }
   }
+  function confirmLang() {
+    if (forced) return;
+    if (/^\/users\/(sign_in|password|unlock|confirmation)/.test(location.pathname) ||
+        document.querySelector('form[action*="/users/sign_in"]')) { sessSet(false); return; }
+    if (location.pathname === '/' && document.querySelector('main')) { apply(langFromDoc(document)); return; }
+    if (!sessGet()) detect().then(apply);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', confirmLang); else confirmLang();
 })();
