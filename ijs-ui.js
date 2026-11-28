@@ -512,52 +512,38 @@
       document.addEventListener('click', function (e) { if (!e.target.closest || !e.target.closest('.ijs-pick-list,.ijs-pick-btn')) closePickers(); });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePickers(); });
     }
-    var btn = box.querySelector('.ijs-pick-btn'), list = box.querySelector('.ijs-pick-list');
-    if (!btn || !list) return;
-    // Sem ler nenhuma página: só mostra o botão se houver pelo menos 2 cursos possíveis
-    if ((hasPtTrail() ? 1 : 0) + otherProducts().length < 2) return;
-    btn.hidden = false;
-    var built = false, building = false;
-    function item(v, t) {
-      var cur = v === key;
-      return '<button type="button" role="menuitem" data-v="' + esc(v) + '"' + (cur ? ' aria-current="true"' : '') + '><i>' + (cur ? '✓' : '') + '</i><span>' + esc(t) + '</span></button>';
-    }
-    function build() { // lê os produtos só agora, no primeiro clique (resultado guardado no navegador)
-      if (built || building) return;
-      building = true;
-      list.innerHTML = '<p style="padding:10px;opacity:.7;margin:0"><span>Carregando cursos…</span></p>';
-      courseOptions().then(function (o) {
-        building = false; built = true;
-        var count = (o.hasPt ? 1 : 0) + o.groups.reduce(function (n, g) { return n + g.opts.length; }, 0);
-        if (count < 2) { btn.hidden = true; list.hidden = true; return; } // na prática, um curso só
-        var html = item('auto', 'Automático');
-        if (o.hasPt) html += item('pt', 'Treinamento LumiFat (Módulos 1 a 7)');
-        o.groups.forEach(function (g) {
-          html += '<h4>' + esc(g.name) + '</h4>' + g.opts.map(function (x) { return item(x.v, x.t); }).join('');
-        });
-        list.innerHTML = html;
-      }).catch(function (e) {
-        building = false;
-        list.innerHTML = '<p style="padding:10px;opacity:.7;margin:0"><span>Não foi possível carregar os cursos.</span></p>';
-        if (window.console) console.warn('[ijs-ui] cursos', e);
+    courseOptions().then(function (o) {
+      var btn = box.querySelector('.ijs-pick-btn'), list = box.querySelector('.ijs-pick-list');
+      if (!btn || !list || !document.body.contains(box)) return;
+      var count = (o.hasPt ? 1 : 0) + o.groups.reduce(function (n, g) { return n + g.opts.length; }, 0);
+      if (count < 2) return; // um curso só: sem lista
+      function item(v, t) {
+        var cur = v === key;
+        return '<button type="button" role="menuitem" data-v="' + esc(v) + '"' + (cur ? ' aria-current="true"' : '') + '><i>' + (cur ? '✓' : '') + '</i><span>' + esc(t) + '</span></button>';
+      }
+      var html = item('auto', 'Automático');
+      if (o.hasPt) html += item('pt', 'Treinamento LumiFat (Módulos 1 a 7)');
+      o.groups.forEach(function (g) {
+        html += '<h4>' + esc(g.name) + '</h4>' + g.opts.map(function (x) { return item(x.v, x.t); }).join('');
       });
-    }
-    btn.addEventListener('click', function () {
-      var open = list.hidden;
-      closePickers();
-      list.hidden = !open;
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (open) build();
-    });
-    list.addEventListener('click', function (e) {
-      var b = e.target.closest && e.target.closest('button[data-v]');
-      if (!b) return;
-      closePickers();
-      if (b.getAttribute('data-v') === key) return;
-      setPick(b.getAttribute('data-v'));
-      box.style.opacity = '.55';
-      renderHero(true);
-    });
+      list.innerHTML = html;
+      btn.hidden = false;
+      btn.addEventListener('click', function () {
+        var open = list.hidden;
+        closePickers();
+        list.hidden = !open;
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      list.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('button[data-v]');
+        if (!b) return;
+        closePickers();
+        if (b.getAttribute('data-v') === key) return;
+        setPick(b.getAttribute('data-v'));
+        box.style.opacity = '.55';
+        renderHero(true);
+      });
+    }).catch(function (e) { if (window.console) console.warn('[ijs-ui] cursos', e); });
   }
 
   function renderHero(replace) {
