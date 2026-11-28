@@ -561,13 +561,29 @@
   }
   function liveEnd(e) { return new Date(new Date(e.s).getTime() + (Number(e.h) || 2) * 3600 * 1000); }
   // Fusos oferecidos no cadastro. O horário aparece exatamente como cadastrado, com o rótulo do fuso.
-  var LIVE_ZONES = [
-    ['America/Sao_Paulo', 'Brasília'],
-    ['America/Mexico_City', 'Cidade do México'],
-    ['America/Bogota', 'Bogotá / Lima'],
-    ['America/Argentina/Buenos_Aires', 'Buenos Aires'],
-    ['America/Santiago', 'Santiago'],
-    ['Europe/Madrid', 'Madri']
+  var LIVE_ZONES = [ // país — capital (Brasil primeiro, que é o padrão; depois em ordem alfabética)
+    ['America/Sao_Paulo', 'Brasil — Brasília'],
+    ['America/Argentina/Buenos_Aires', 'Argentina — Buenos Aires'],
+    ['America/La_Paz', 'Bolívia — La Paz'],
+    ['America/Santiago', 'Chile — Santiago'],
+    ['America/Bogota', 'Colômbia — Bogotá'],
+    ['America/Costa_Rica', 'Costa Rica — San José'],
+    ['America/Havana', 'Cuba — Havana'],
+    ['America/El_Salvador', 'El Salvador — San Salvador'],
+    ['America/Guayaquil', 'Equador — Quito'],
+    ['America/Guatemala', 'Guatemala — Cidade da Guatemala'],
+    ['America/Port-au-Prince', 'Haiti — Porto Príncipe'],
+    ['America/Tegucigalpa', 'Honduras — Tegucigalpa'],
+    ['America/Mexico_City', 'México — Cidade do México'],
+    ['America/Managua', 'Nicarágua — Manágua'],
+    ['America/Panama', 'Panamá — Cidade do Panamá'],
+    ['America/Asuncion', 'Paraguai — Assunção'],
+    ['America/Lima', 'Peru — Lima'],
+    ['America/Puerto_Rico', 'Porto Rico — San Juan'],
+    ['America/Santo_Domingo', 'República Dominicana — Santo Domingo'],
+    ['America/Montevideo', 'Uruguai — Montevidéu'],
+    ['America/Caracas', 'Venezuela — Caracas'],
+    ['Europe/Madrid', 'Espanha — Madri']
   ];
   function zoneLabel(z) { for (var i = 0; i < LIVE_ZONES.length; i++) if (LIVE_ZONES[i][0] === z) return LIVE_ZONES[i][1]; return 'Brasília'; }
   function zoneOffset(z, dateStr, timeStr) { // "-06:00" do fuso z naquela data (considera horário de verão)
