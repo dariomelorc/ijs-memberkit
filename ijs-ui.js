@@ -145,7 +145,7 @@
   var ES_COURSE = '299701';
   var PT_NAME = 'Treinamento LumiFat';
   var PT_FINAL = '/295691-encerramento-do-treinamento-e-certificacao-final';
-  var heroSeq = 0, nameCache = null;
+  var heroSeq = 0;
 
   function uiLang() {
     try {
@@ -173,16 +173,20 @@
     var h = doc.querySelector('.content__title');
     return (h ? h.textContent : doc.title.split(' · ')[0]).replace(/\s+/g, ' ').trim();
   }
-  function firstName() {
-    if (nameCache !== null) return Promise.resolve(nameCache);
-    return getDoc('/users/edit').then(function (r) {
+  var accountCache = null;
+  function account() { // nome e fuso horário de "Minha conta" (lidos uma vez por página)
+    if (accountCache) return accountCache;
+    return (accountCache = getDoc('/users/edit').then(function (r) {
       var i = r.doc.querySelector('input[name="user[full_name]"]');
+      var z = r.doc.querySelector('[name="user[time_zone]"]');
       var parts = ((i && i.value) || '').trim().split(/\s+/);
       var n = parts[0] || '';
       if (/^dra?\.?$/i.test(n) && parts[1]) n = n + ' ' + parts[1];
-      return (nameCache = n);
-    }).catch(function () { return (nameCache = ''); });
+      return { name: n, tz: (z && z.value) || '' };
+    }).catch(function () { return { name: '', tz: '' }; }));
   }
+  function firstName() { return account().then(function (a) { return a.name; }); }
+
 
   // Treinamento PT a partir dos cartões do início
   function ptData() {
@@ -556,11 +560,11 @@
     return arr.filter(function (e) { return e && e.p && e.s && !isNaN(new Date(e.s)); });
   }
   function liveEnd(e) { return new Date(new Date(e.s).getTime() + (Number(e.h) || 2) * 3600 * 1000); }
-  function fmtLive(d, lang) {
-    try {
-      return new Intl.DateTimeFormat(lang === 'es' ? 'es' : 'pt-BR', { weekday: 'short', day: '2-digit', month: 'short',
-        hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(d);
-    } catch (x) { return d.toLocaleString(); }
+  function fmtLive(d, lang, tz) { // tz: fuso da conta do aluno (ex.: America/Bogota); sem ele, o do aparelho
+    var o = { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' };
+    var loc = lang === 'es' ? 'es' : 'pt-BR';
+    try { if (tz) return new Intl.DateTimeFormat(loc, Object.assign({ timeZone: tz }, o)).format(d); } catch (x) {}
+    try { return new Intl.DateTimeFormat(loc, o).format(d); } catch (x) { return d.toLocaleString(); }
   }
   function gcalUrl(e) {
     var z = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
@@ -601,12 +605,12 @@
     '#ijs-live .ijs-live-menu a{display:block;padding:8px 10px;border-radius:8px;color:inherit;text-decoration:none}' +
     '#ijs-live .ijs-live-menu a:hover{background:rgba(127,127,127,.12)}';
 
-  function liveRow(e, lang, now) {
+  function liveRow(e, lang, now, tz) {
     var start = new Date(e.s), end = liveEnd(e), live = now >= start && now < end;
     var open = e.l && now >= new Date(start.getTime() - 3600 * 1000) && now < end; // sala: a partir de 1 h antes
     return '<div class="ijs-live-row">' +
       '<span class="ijs-live-tag' + (live ? ' ijs-live-now' : '') + '"><i></i><span>' + (live ? 'Acontecendo agora' : 'Ao vivo') + '</span></span>' +
-      '<span class="ijs-live-when" data-ijs-notranslate>' + esc(fmtLive(start, lang)) + '</span>' +
+      '<span class="ijs-live-when" data-ijs-notranslate>' + esc(fmtLive(start, lang, tz)) + '</span>' +
       '<span class="ijs-live-title">' + esc(e.t || '') + '</span>' +
       '<span class="ijs-live-acts">' +
         (open ? '<a class="ijs-live-btn ijs-live-btn--main" href="' + esc(e.l) + '" target="_blank" rel="noopener"><span>Entrar na sala</span></a>' : '') +
@@ -626,6 +630,11 @@
     var list = liveList().filter(function (e) { return liveEnd(e) > now && hasPoster(e.p); })
       .sort(function (a, b) { return new Date(a.s) - new Date(b.s); });
     if (!list.length) return;
+    account().then(function (acc) { drawLive(list, now, acc.tz); });
+  }
+  function drawLive(list, now, tz) {
+    var rows = document.querySelector('main#main > div.overflow-x-clip');
+    if (!rows || document.getElementById('ijs-live')) return;
     if (!document.getElementById('ijs-live-css')) {
       var st = document.createElement('style'); st.id = 'ijs-live-css'; st.textContent = LIVE_CSS; document.head.appendChild(st);
     }
@@ -634,9 +643,10 @@
     box.id = 'ijs-live';
     box.className = 'bg-card text-foreground border-border';
     var more = list.length - 1;
-    box.innerHTML = liveRow(list[0], lang, now).replace('</span></div>', '</span>' + (more ? '<button type="button" class="ijs-live-btn" data-ijs-more><span>+' + more + (more === 1 ? ' encontro' : ' encontros') + '</span></button>' : '') + '</div>') +
-      (more ? '<div class="ijs-live-more" hidden>' + list.slice(1).map(function (e) { return liveRow(e, lang, now); }).join('') + '</div>' : '');
-    rows.insertBefore(box, rows.firstChild);
+    box.innerHTML = liveRow(list[0], lang, now, tz).replace('</span></div>', '</span>' + (more ? '<button type="button" class="ijs-live-btn" data-ijs-more><span>+' + more + (more === 1 ? ' encontro' : ' encontros') + '</span></button>' : '') + '</div>') +
+      (more ? '<div class="ijs-live-more" hidden>' + list.slice(1).map(function (e) { return liveRow(e, lang, now, tz); }).join('') + '</div>' : '');
+    var hero = document.getElementById('ijs-home');
+    rows.insertBefore(box, hero || rows.firstChild); // sempre acima do banner
     box.addEventListener('click', function (ev) {
       var cal = ev.target.closest('[data-ijs-cal]'), mo = ev.target.closest('[data-ijs-more]');
       if (cal) {
@@ -767,7 +777,7 @@
         list.sort(function (a, b) { return new Date(a.s) - new Date(b.s); });
         tbody.innerHTML = list.length ? list.map(function (e, i) {
           var past = liveEnd(e) <= now;
-          return '<tr class="' + (past ? 'ijs-past' : '') + '"><td>' + esc(fmtLive(new Date(e.s), 'pt')) + (past ? ' (encerrado)' : '') + '<br><small>' + esc(String(e.h || 2)) + ' h</small></td>' +
+          return '<tr class="' + (past ? 'ijs-past' : '') + '"><td>' + esc(fmtLive(new Date(e.s), 'pt', 'America/Sao_Paulo')) + (past ? ' (encerrado)' : '') + '<br><small>' + esc(String(e.h || 2)) + ' h</small></td>' +
             '<td>' + esc(names[e.p] || e.p) + '</td><td>' + esc(e.t || '') + '</td>' +
             '<td>' + (e.l ? '<a href="' + esc(e.l) + '" target="_blank" rel="noopener">abrir</a>' : '—') + '</td>' +
             '<td><button type="button" data-a="del" data-i="' + i + '">Remover</button></td></tr>';
