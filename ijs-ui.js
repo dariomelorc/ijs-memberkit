@@ -979,7 +979,38 @@
     }
   }
 
-  function run() { dedupeBreadcrumb(); renderLive(); renderHero(); settingsPanel(); }
+  /* ---------- 5. Botão de tema claro/escuro para o aluno ----------
+   * O Memberkit já tem a troca de tema (componente "theming" no <html>, que guarda a escolha no
+   * cookie "theme"), mas só mostra o botão para o admin. Aqui o mesmo botão é colocado na barra
+   * do topo do aluno, ao lado do sino; o clique usa o componente nativo. */
+  var THEME_ICONS = '<div class="icon flex-none pointer-events-none size-6 hidden group-data-[theme=classic]/root:block"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg></div>' +
+    '<div class="icon flex-none pointer-events-none size-6 group-data-[theme=classic]/root:hidden"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg></div>';
+  function themeButton() {
+    if (!/(^|\s)theming(\s|$)/.test(document.documentElement.getAttribute('data-controller') || '')) return;
+    var header = document.querySelector('header.topbar');
+    if (!header || document.getElementById('ijs-theme-btn')) return;
+    // o admin já tem o botão nativo na barra
+    if (header.querySelector('.flex > button[data-action*="theming#toggleDarkMode"]')) return;
+    var bell = header.querySelector('a.topbar__button[href="/notifications"]');
+    var group = bell ? bell.parentElement : null;
+    if (!group) { // sem sino: antes do menu do avatar
+      var dd = header.querySelector('.dropdown');
+      if (!dd) return;
+      group = document.createElement('div'); group.className = 'flex';
+      dd.parentElement.insertBefore(group, dd);
+    }
+    var b = document.createElement('button');
+    b.id = 'ijs-theme-btn';
+    b.type = 'button';
+    b.className = 'topbar__button';
+    b.title = 'Alternar tema';
+    b.setAttribute('aria-label', 'Alternar tema');
+    b.setAttribute('data-action', 'click->theming#toggleDarkMode:prevent');
+    b.innerHTML = THEME_ICONS;
+    group.insertBefore(b, bell || null);
+  }
+
+  function run() { dedupeBreadcrumb(); themeButton(); renderLive(); renderHero(); settingsPanel(); }
   document.addEventListener('turbo:load', run);
   document.addEventListener('turbo:render', run);
   if (document.readyState !== 'loading') run();
