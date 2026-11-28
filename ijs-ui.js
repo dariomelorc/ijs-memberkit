@@ -560,12 +560,32 @@
     return arr.filter(function (e) { return e && e.p && e.s && !isNaN(new Date(e.s)); });
   }
   function liveEnd(e) { return new Date(new Date(e.s).getTime() + (Number(e.h) || 2) * 3600 * 1000); }
-  function fmtLive(d, lang, tz) { // tz: fuso da conta do aluno (ex.: America/Bogota); sem ele, o do aparelho
-    var o = { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' };
-    var loc = lang === 'es' ? 'es' : 'pt-BR';
-    try { if (tz) return new Intl.DateTimeFormat(loc, Object.assign({ timeZone: tz }, o)).format(d); } catch (x) {}
-    try { return new Intl.DateTimeFormat(loc, o).format(d); } catch (x) { return d.toLocaleString(); }
+  // Fusos oferecidos no cadastro. O horário aparece exatamente como cadastrado, com o rótulo do fuso.
+  var LIVE_ZONES = [
+    ['America/Sao_Paulo', 'Brasília'],
+    ['America/Mexico_City', 'Cidade do México'],
+    ['America/Bogota', 'Bogotá / Lima'],
+    ['America/Argentina/Buenos_Aires', 'Buenos Aires'],
+    ['America/Santiago', 'Santiago'],
+    ['Europe/Madrid', 'Madri']
+  ];
+  function zoneLabel(z) { for (var i = 0; i < LIVE_ZONES.length; i++) if (LIVE_ZONES[i][0] === z) return LIVE_ZONES[i][1]; return 'Brasília'; }
+  function zoneOffset(z, dateStr, timeStr) { // "-06:00" do fuso z naquela data (considera horário de verão)
+    try {
+      var guess = new Date(dateStr + 'T' + timeStr + ':00Z');
+      var parts = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' }).formatToParts(guess);
+      var tzp = parts.filter(function (p) { return p.type === 'timeZoneName'; })[0];
+      var m = tzp && tzp.value.match(/GMT([+-]\d{2}):?(\d{2})?/);
+      if (m) return m[1] + ':' + (m[2] || '00');
+      if (tzp && tzp.value === 'GMT') return '+00:00';
+    } catch (x) {}
+    return '-03:00';
   }
+  function fmtLive(d, lang, z) { // data/hora no fuso do encontro (z), sem converter para o fuso do aluno
+    var o = { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: z || 'America/Sao_Paulo' };
+    try { return new Intl.DateTimeFormat(lang === 'es' ? 'es' : 'pt-BR', o).format(d); } catch (x) { return d.toLocaleString(); }
+  }
+
   function gcalUrl(e) {
     var z = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
     var q = 'action=TEMPLATE&text=' + encodeURIComponent(e.t || 'Encontro ao vivo') +
@@ -605,12 +625,12 @@
     '#ijs-live .ijs-live-menu a{display:block;padding:8px 10px;border-radius:8px;color:inherit;text-decoration:none}' +
     '#ijs-live .ijs-live-menu a:hover{background:rgba(127,127,127,.12)}';
 
-  function liveRow(e, lang, now, tz) {
+  function liveRow(e, lang, now) {
     var start = new Date(e.s), end = liveEnd(e), live = now >= start && now < end;
     var open = e.l && now >= new Date(start.getTime() - 3600 * 1000) && now < end; // sala: a partir de 1 h antes
     return '<div class="ijs-live-row">' +
       '<span class="ijs-live-tag' + (live ? ' ijs-live-now' : '') + '"><i></i><span>' + (live ? 'Acontecendo agora' : 'Ao vivo') + '</span></span>' +
-      '<span class="ijs-live-when" data-ijs-notranslate>' + esc(fmtLive(start, lang, tz)) + '</span>' +
+      '<span class="ijs-live-when" data-ijs-notranslate>' + esc(fmtLive(start, lang, e.z)) + '</span>' +
       '<span class="ijs-live-title">' + esc(e.t || '') + '</span>' +
       '<span class="ijs-live-acts">' +
         (open ? '<a class="ijs-live-btn ijs-live-btn--main" href="' + esc(e.l) + '" target="_blank" rel="noopener"><span>Entrar na sala</span></a>' : '') +
@@ -630,9 +650,9 @@
     var list = liveList().filter(function (e) { return liveEnd(e) > now && hasPoster(e.p); })
       .sort(function (a, b) { return new Date(a.s) - new Date(b.s); });
     if (!list.length) return;
-    account().then(function (acc) { drawLive(list, now, acc.tz); });
+    drawLive(list, now);
   }
-  function drawLive(list, now, tz) {
+  function drawLive(list, now) {
     var rows = document.querySelector('main#main > div.overflow-x-clip');
     if (!rows || document.getElementById('ijs-live')) return;
     if (!document.getElementById('ijs-live-css')) {
@@ -643,8 +663,8 @@
     box.id = 'ijs-live';
     box.className = 'bg-card text-foreground border-border';
     var more = list.length - 1;
-    box.innerHTML = liveRow(list[0], lang, now, tz).replace('</span></div>', '</span>' + (more ? '<button type="button" class="ijs-live-btn" data-ijs-more><span>+' + more + (more === 1 ? ' encontro' : ' encontros') + '</span></button>' : '') + '</div>') +
-      (more ? '<div class="ijs-live-more" hidden>' + list.slice(1).map(function (e) { return liveRow(e, lang, now, tz); }).join('') + '</div>' : '');
+    box.innerHTML = liveRow(list[0], lang, now).replace('</span></div>', '</span>' + (more ? '<button type="button" class="ijs-live-btn" data-ijs-more><span>+' + more + (more === 1 ? ' encontro' : ' encontros') + '</span></button>' : '') + '</div>') +
+      (more ? '<div class="ijs-live-more" hidden>' + list.slice(1).map(function (e) { return liveRow(e, lang, now); }).join('') + '</div>' : '');
     var hero = document.getElementById('ijs-home');
     rows.insertBefore(box, hero || rows.firstChild); // sempre acima do banner
     box.addEventListener('click', function (ev) {
@@ -757,13 +777,14 @@
       p.id = 'ijs-live-admin';
       p.innerHTML =
         '<h2>Encontros ao vivo</h2>' +
-        '<p class="ijs-sub">Aparecem numa faixa no início da área de membros, só para os alunos do produto escolhido, até o fim do encontro. Horários em Brasília (GMT-3).</p>' +
+        '<p class="ijs-sub">Aparecem numa faixa no início da área de membros, só para os alunos do produto escolhido, até o fim do encontro. O aluno vê só a data e o horário, exatamente como cadastrados (sem conversão de fuso). O fuso serve para o lembrete da agenda e para saber quando o encontro termina.</p>' +
         '<p class="ijs-msg" hidden></p>' +
         '<div class="ijs-card bg-card border-border"><table><thead><tr><th>Quando</th><th>Produto</th><th>Título</th><th>Link</th><th></th></tr></thead><tbody></tbody></table></div>' +
         '<div class="ijs-card bg-card border-border"><div class="ijs-grid">' +
           '<label class="ijs-span2"><span>Produto</span><select data-f="p"><option value="">Carregando produtos…</option></select></label>' +
           '<label><span>Data</span><input type="date" data-f="d"></label>' +
-          '<label><span>Hora (Brasília)</span><input type="time" data-f="hr" value="19:00"></label>' +
+          '<label><span>Hora</span><input type="time" data-f="hr" value="19:00"></label>' +
+          '<label><span>Fuso do horário</span><select data-f="z">' + LIVE_ZONES.map(function (x) { return '<option value="' + x[0] + '">' + x[1] + '</option>'; }).join('') + '</select></label>' +
           '<label><span>Duração (horas)</span><input type="number" min="0.5" step="0.5" value="2" data-f="h"></label>' +
           '<label class="ijs-span2"><span>Título (opcional: usa o nome do produto)</span><input type="text" data-f="t"></label>' +
           '<label class="ijs-span2"><span>Link da sala (opcional: o botão "Entrar na sala" aparece 1 h antes)</span><input type="url" placeholder="https://zoom.us/j/…" data-f="l"></label>' +
@@ -777,7 +798,7 @@
         list.sort(function (a, b) { return new Date(a.s) - new Date(b.s); });
         tbody.innerHTML = list.length ? list.map(function (e, i) {
           var past = liveEnd(e) <= now;
-          return '<tr class="' + (past ? 'ijs-past' : '') + '"><td>' + esc(fmtLive(new Date(e.s), 'pt', 'America/Sao_Paulo')) + (past ? ' (encerrado)' : '') + '<br><small>' + esc(String(e.h || 2)) + ' h</small></td>' +
+          return '<tr class="' + (past ? 'ijs-past' : '') + '"><td>' + esc(fmtLive(new Date(e.s), 'pt', e.z)) + ' <small>(' + esc(zoneLabel(e.z)) + ')</small>' + (past ? ' (encerrado)' : '') + '<br><small>' + esc(String(e.h || 2)) + ' h</small></td>' +
             '<td>' + esc(names[e.p] || e.p) + '</td><td>' + esc(e.t || '') + '</td>' +
             '<td>' + (e.l ? '<a href="' + esc(e.l) + '" target="_blank" rel="noopener">abrir</a>' : '—') + '</td>' +
             '<td><button type="button" data-a="del" data-i="' + i + '">Remover</button></td></tr>';
@@ -801,7 +822,8 @@
           if (!f('p') || !f('d') || !f('hr')) { msg('Escolha o produto, a data e a hora.'); return; }
           var link = f('l');
           if (link && !/^https?:\/\//i.test(link)) { msg('O link da sala precisa começar com https://'); return; }
-          list.push({ p: f('p'), s: f('d') + 'T' + f('hr') + ':00-03:00', h: Number(f('h')) || 2, l: link, t: f('t') || names[f('p')] || '' });
+          var z = f('z') || 'America/Sao_Paulo';
+          list.push({ p: f('p'), s: f('d') + 'T' + f('hr') + ':00' + zoneOffset(z, f('d'), f('hr')), z: z, h: Number(f('h')) || 2, l: link, t: f('t') || names[f('p')] || '' });
           ['d', 't', 'l'].forEach(function (k) { p.querySelector('[data-f="' + k + '"]').value = ''; });
           draw(); msg('Encontro adicionado. Clique em "Salvar avisos" para publicar.');
         }
