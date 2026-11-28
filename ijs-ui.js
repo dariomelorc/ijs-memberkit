@@ -862,7 +862,7 @@
           if (r2 === 'error' || r2 === 'partial') return;
           head.value = liveToHead(head.value, list);
           head.dispatchEvent(new Event('input', { bubbles: true }));
-          try { sessionStorage.setItem('ijs_live_saved', String(list.length)); } catch (x) {}
+          try { sessionStorage.setItem('ijs_live_saved', String(Date.now())); } catch (x) {}
           b.disabled = true; b.textContent = 'Salvando…';
           if (form.requestSubmit) form.requestSubmit(); else form.submit();
         }
@@ -870,8 +870,14 @@
       return p;
     }
 
-    var saved = false, savedN = null;
-    try { savedN = sessionStorage.getItem('ijs_live_saved'); saved = savedN !== null; sessionStorage.removeItem('ijs_live_saved'); } catch (x) {}
+    // Depois de "Salvar avisos" o Memberkit recarrega a página (às vezes renderiza duas vezes):
+    // por 20 s, toda renderização desta página reabre a aba "Ao vivo" com a mensagem de confirmação.
+    var saved = false;
+    try {
+      var ts = Number(sessionStorage.getItem('ijs_live_saved') || 0);
+      saved = ts > 0 && Date.now() - ts < 20000;
+      if (ts && !saved) sessionStorage.removeItem('ijs_live_saved');
+    } catch (x) {}
     if (location.hash === LIVE_HASH || saved) {
       if (saved) history.replaceState(null, '', LIVE_HASH);
       show(true);
