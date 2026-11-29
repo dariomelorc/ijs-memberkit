@@ -36,9 +36,19 @@ window.__ijsP = (function () {
   if (window.__ijsSelLoaded) return;
   window.__ijsSelLoaded = true;
 
-  var FORCE_KEY = 'ijs_ui_lang_force';   // mesma chave do script de tradução (body): a escolha manual vale também dentro da plataforma
+  var FORCE_KEY = 'ijs_ui_lang_force';   // só para teste (?ijs_lang=es|pt|auto)
+  var LOGIN_KEY = 'ijs_ui_lang_login';   // escolha do seletor do login: reserva (o produto ES vem primeiro)
   var CACHE_KEY = 'ijs_ui_lang_v1';
   var AUTH = /^\/users\/(sign_in|password|unlock|confirmation)/;
+  // Migração (uma vez por navegador): escolhas antigas do seletor ficavam gravadas como "forçadas"
+  // e travavam alunos de produto ES em português. Passam a valer só como reserva.
+  try {
+    if (!localStorage.getItem('ijs_lang_mig2')) {
+      var oldF = localStorage.getItem(FORCE_KEY);
+      if (oldF) { localStorage.setItem(LOGIN_KEY, oldF); localStorage.removeItem(FORCE_KEY); }
+      localStorage.setItem('ijs_lang_mig2', '1');
+    }
+  } catch (e) {}
 
   var FLAGS = {
     pt: '<svg viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" fill="#009c3b"/><path d="M10 1.6 18.2 7 10 12.4 1.8 7z" fill="#ffdf00"/><circle cx="10" cy="7" r="3.1" fill="#002776"/></svg>',
@@ -74,6 +84,8 @@ window.__ijsP = (function () {
   function current() {
     var f = read(FORCE_KEY);
     if (f === 'es' || f === 'pt') return f;
+    var l = read(LOGIN_KEY);
+    if (l === 'es' || l === 'pt') return l;
     try { var c = JSON.parse(read(CACHE_KEY) || 'null'); if (c && c.lang) return c.lang; } catch (e) {}
     return 'pt';
   }
@@ -119,7 +131,7 @@ window.__ijsP = (function () {
     box.querySelector('ul').addEventListener('click', function (e) {
       var btn = e.target.closest('button[data-l]');
       if (!btn) return;
-      write(FORCE_KEY, btn.getAttribute('data-l'));
+      write(LOGIN_KEY, btn.getAttribute('data-l'));
       location.reload();
     });
     host.appendChild(box);
@@ -146,6 +158,15 @@ window.__ijsP = (function () {
   /* ===== CONFIGURAÇÃO ===== */
   // IDs dos produtos em espanhol no Memberkit. Quem tiver acesso a algum deles vê a interface em espanhol.
   var ES_PRODUCTS = ['299701', '299354', '299370'];
+  // Além da lista, é produto ES todo produto cujo endereço tenha "lipoinjerto", "estudios-de-caso"
+  // ou termine em "-es" (ex.: /300198-lumifat-start-lipoinjerto-con-grasa-autologa-08-12-bol).
+  // Assim, produtos ES novos entram sozinhos, sem editar o código.
+  var ES_SLUG = /(lipoinjerto|estudios-de-caso|-es$)/;
+  var LOGIN_KEY = 'ijs_ui_lang_login';   // escolha do seletor do login (reserva para quem não tem produto ES)
+  function isEsHref(h) {
+    var m = String(h || '').replace(location.origin, '').match(/^\/(\d+)-([^\/?#]+)/);
+    return !!m && (ES_PRODUCTS.indexOf(m[1]) >= 0 || ES_SLUG.test(m[2]));
+  }
   var CACHE_KEY = 'ijs_ui_lang_v1';      // idioma detectado (guardado no navegador do aluno)
   var FORCE_KEY = 'ijs_ui_lang_force';   // teste manual: ?ijs_lang=es | pt | auto
 
@@ -193,10 +214,13 @@ window.__ijsP = (function () {
   var cached = null;
   try { cached = JSON.parse(read(CACHE_KEY) || 'null'); } catch (e) {}
 
+  // Ordem de decisão: 1) teste ?ijs_lang  2) administrador = PT  3) tem produto ES = ES
+  // 4) escolha do seletor do login  5) português
   function langFromDoc(d) { // lê o idioma a partir da página inicial (produtos do aluno)
     if (d.querySelector('a[href^="/settings/academy"]')) return 'pt'; // administrador: sempre português
-    var has = ES_PRODUCTS.some(function (id) { return d.querySelector('a[href^="/' + id + '-"], a[href="/' + id + '"]'); });
-    return has ? 'es' : 'pt';
+    var links = d.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length; i++) if (isEsHref(links[i].getAttribute('href'))) return 'es';
+    return read(LOGIN_KEY) === 'es' ? 'es' : 'pt';
   }
   function detect() {
     return fetch('/', { credentials: 'same-origin' }).then(function (r) {
@@ -282,8 +306,9 @@ window.__ijsP = (function () {
 
   /* ===== EXECUÇÃO ===== */
   // Dentro de um produto ES (inclusive o termo de aceite na 1ª entrada), espanhol na hora
-  var onEsPage = ES_PRODUCTS.some(function (id) { return new RegExp('^/' + id + '(?:[-/]|$)').test(location.pathname); });
-  var lang = forced || (onEsPage ? 'es' : null) || (cached && cached.lang) || 'pt';
+  var onEsPage = isEsHref(location.pathname) || ES_PRODUCTS.some(function (id) { return new RegExp('^/' + id + '(?:[-/]|$)').test(location.pathname); });
+  var loginPick = read(LOGIN_KEY);
+  var lang = forced || (onEsPage ? 'es' : null) || (cached && cached.lang) || (loginPick === 'es' ? 'es' : null) || 'pt';
 
   // Evita "piscar" em português para quem já sabemos que é espanhol
   if (lang === 'es') {
