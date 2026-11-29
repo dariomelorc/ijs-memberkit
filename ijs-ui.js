@@ -642,17 +642,12 @@
       (e.l ? '&location=' + encodeURIComponent(e.l) : '');
     return 'https://calendar.google.com/calendar/render?' + q;
   }
-  function icsHref(e) {
-    var z = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
-    var tx = function (s) { return String(s || '').replace(/[\\,;]/g, '\\$&').replace(/\n/g, '\\n'); };
-    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//IJS Academy//Ao vivo//PT', 'BEGIN:VEVENT',
-      'UID:ijs-' + e.p + '-' + z(new Date(e.s)) + '@ijsacademy', 'DTSTAMP:' + z(new Date()),
-      'DTSTART:' + z(new Date(e.s)), 'DTEND:' + z(liveEnd(e)), 'SUMMARY:' + tx(e.t || 'Encontro ao vivo'),
-      'DESCRIPTION:' + tx((e.l ? e.l + '\n' : '') + location.origin), e.l ? 'LOCATION:' + tx(e.l) : '',
-      'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'DESCRIPTION:' + tx(e.t || 'Encontro ao vivo'), 'END:VALARM',
-      'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
-    return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
-  }
+  // Arquivo .ics entregue pelo Cloudflare Worker "ijs-agenda" (pasta agenda/ do projeto), com o
+  // cabeçalho text/calendar: no iPhone abre direto "Adicionar ao Calendário"; no computador, o
+  // Calendário/Outlook. O Worker só gera encontros que existem na lista da aba "Ao vivo".
+  var ICS_WORKER = 'https://ijs-agenda.dmrx-cfo.workers.dev/';
+  function icsUrl(e) { return ICS_WORKER + '?p=' + encodeURIComponent(e.p) + '&s=' + encodeURIComponent(e.s); }
+
 
   var LIVE_CSS = '#ijs-live{margin:8px 0 14px;border-radius:14px;border-width:1px;border-style:solid;font-size:14px}' +
     '#ijs-live .ijs-live-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px}' +
@@ -685,7 +680,7 @@
         '<span class="ijs-live-cal"><button type="button" class="ijs-live-btn" data-ijs-cal>📅 <span>Adicionar à agenda</span></button>' +
           '<span class="ijs-live-menu bg-card text-foreground border-border" hidden>' +
             '<a href="' + esc(gcalUrl(e)) + '" target="_blank" rel="noopener"><span>Google Agenda</span></a>' +
-            '<a href="' + icsHref(e) + '" download="encontro-ao-vivo.ics"><span>Apple / Outlook (.ics)</span></a>' +
+            '<a href="' + esc(icsUrl(e)) + '"><span>Apple / Outlook (.ics)</span></a>' +
           '</span></span>' +
       '</span></div>';
   }
