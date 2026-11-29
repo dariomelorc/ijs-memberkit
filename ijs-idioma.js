@@ -311,7 +311,11 @@ window.__ijsP = (function () {
   // Dentro de um produto ES (inclusive o termo de aceite na 1ª entrada), espanhol na hora
   var onEsPage = isEsHref(location.pathname) || ES_PRODUCTS.some(function (id) { return new RegExp('^/' + id + '(?:[-/]|$)').test(location.pathname); });
   var loginPick = read(LOGIN_KEY);
-  var lang = forced || (onEsPage ? 'es' : null) || (cached && cached.lang) || (loginPick === 'es' ? 'es' : null) || 'pt';
+  // Telas de login e de senha: quem decide é só o seletor (o idioma guardado de outra conta não vale aqui)
+  var onAuth = /^\/users\/(sign_in|password|unlock|confirmation)/.test(location.pathname) ||
+    !!document.querySelector('form[action*="/users/sign_in"],form[action*="/users/password"]');
+  var lang = onAuth ? (forced || (loginPick === 'es' ? 'es' : 'pt'))
+    : (forced || (onEsPage ? 'es' : null) || (cached && cached.lang) || (loginPick === 'es' ? 'es' : null) || 'pt');
 
   // Evita "piscar" em português para quem já sabemos que é espanhol
   if (lang === 'es') {
