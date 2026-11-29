@@ -335,7 +335,14 @@ window.__ijsP = (function () {
     if (!d) return;
     sessSet(true);
     store(CACHE_KEY, JSON.stringify({ lang: d, t: Date.now() }));
-    if (d !== lang) { lang = d; run(); }
+    if (d !== lang) {
+      // A página abriu no idioma guardado e a conferência mudou o idioma (ex.: admin que estava em
+      // espanhol). A tradução já aplicada não se desfaz sozinha: recarrega uma vez, já no idioma certo.
+      var once = false;
+      try { once = sessionStorage.getItem('ijs_lang_reloaded') === d; sessionStorage.setItem('ijs_lang_reloaded', d); } catch (e) {}
+      if (!once && (lang === 'es' || d === 'es')) { location.reload(); return; }
+      lang = d; run();
+    }
   }
   function confirmLang() {
     if (forced) return;
