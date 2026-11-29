@@ -76,7 +76,14 @@ window.__ijsP = (function () {
     [/^Você receberá um e-?mail com instruções/i, 'Recibirás un correo electrónico con instrucciones para restablecer tu contraseña en unos minutos.'],
     [/^Se o seu endereço de e-?mail existir/i, 'Si tu correo electrónico está registrado, recibirás un enlace para restablecer tu contraseña en unos minutos.'],
     [/^Para continuar, faça login/i, 'Para continuar, inicia sesión o regístrate.'],
-    [/^Sua senha foi alterada com sucesso/i, 'Tu contraseña se cambió correctamente.']
+    [/^Sua senha foi alterada com sucesso/i, 'Tu contraseña se cambió correctamente.'],
+    // avisos do Memberkit nas telas de login (sessão em outro navegador, saída, entrada)
+    [/^Suas credenciais de login foram usadas em outro navegador\.?\s*Por favor, entre novamente para continuar neste navegador\.?$/i, 'Tus credenciales de inicio de sesión se usaron en otro navegador. Por favor, inicia sesión nuevamente para continuar en este navegador.'],
+    [/^Suas credenciais de login foram usadas em outro navegador\.?$/i, 'Tus credenciales de inicio de sesión se usaron en otro navegador.'],
+    [/^Por favor, entre novamente para continuar neste navegador\.?$/i, 'Por favor, inicia sesión nuevamente para continuar en este navegador.'],
+    [/^(Você )?saiu com sucesso\.?$/i, 'Cerraste sesión correctamente.'],
+    [/^Login efetuado com sucesso\.?$/i, 'Sesión iniciada correctamente.'],
+    [/^Sua sessão expirou/i, 'Tu sesión expiró. Inicia sesión nuevamente para continuar.']
   ];
 
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
