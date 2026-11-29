@@ -214,10 +214,13 @@ window.__ijsP = (function () {
   var cached = null;
   try { cached = JSON.parse(read(CACHE_KEY) || 'null'); } catch (e) {}
 
-  // Ordem de decisão: 1) teste ?ijs_lang  2) administrador = PT  3) tem produto ES = ES
+  // Ordem de decisão: 1) teste ?ijs_lang  2) equipe (admin/atendimento/moderador) = PT  3) tem produto ES = ES
   // 4) escolha do seletor do login  5) português
+  var STAFF_LINKS = 'a[href^="/settings/"], a[href="/categories/new"], a[href="/courses/new"], a[href^="/members"], a[href^="/classrooms"], a[href^="/comments"], a[href^="/reports"]';
   function langFromDoc(d) { // lê o idioma a partir da página inicial (produtos do aluno)
-    if (d.querySelector('a[href^="/settings/academy"]')) return 'pt'; // administrador: sempre português
+    // equipe (Administrador, Atendimento, Moderador): sempre português. Reconhecida por qualquer link
+    // de gestão (só a equipe vê), não só pelo de Configurações, que alguns perfis não têm.
+    if (d.querySelector(STAFF_LINKS)) return 'pt';
     var links = d.querySelectorAll('a[href]');
     for (var i = 0; i < links.length; i++) if (isEsHref(links[i].getAttribute('href'))) return 'es';
     return read(LOGIN_KEY) === 'es' ? 'es' : 'pt';
