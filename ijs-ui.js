@@ -33,7 +33,7 @@
 
   // "/295663-aula-5-processamento-da-gordura" -> "295663"
   function productId(a) {
-    if (!a || a.target === '_blank' || a.hasAttribute('download')) return null;
+    if (!a || a.target === '_blank' || a.hasAttribute('download') || a.hasAttribute('data-ijs-noskip')) return null;
     if (a.origin !== location.origin || a.hash) return null;
     var m = a.pathname.match(/^\/(\d+)-[^\/]+\/?$/);
     return m ? m[1] : null;
@@ -1151,7 +1151,37 @@
   });
   document.addEventListener('turbo:before-render', function () { vtReset(); });
 
-  function run() { dedupeBreadcrumb(); themeButton(); renderLive(); renderHero(); settingsPanel(); }
+  /* ---------- 7. Equipe: botões de edição dentro da aula ----------
+   * Como o atalho leva direto à aula (pulando a página do produto), a equipe (admin, atendimento,
+   * moderador) ganha na barra da aula: "Editar aula" (lápis) e "Gestão do curso" (página do produto,
+   * com Editar curso / Novo módulo / Novo conteúdo), sem passar pelo atalho. Alunos não veem. */
+  var STAFF_SEL = 'a[href^="/settings/"], a[href^="/members"], a[href^="/appearance"], a[href="/courses/new"], a[href="/categories/new"], a[href^="/classrooms"], a[href^="/reports"]';
+  var PENCIL = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>';
+  var GEAR = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h7"/></svg>';
+  function staffEditButtons() {
+    var m = location.pathname.match(/^\/(\d+-[^\/]+)\/(\d+-[^\/]+)\/?$/);
+    if (!m || document.getElementById('ijs-edit-lesson')) return;
+    if (!document.querySelector(STAFF_SEL)) return; // só para a equipe
+    var book = document.querySelector('svg path[d^="M12 6.253"]');
+    var bar = book && book.closest('div.flex.flex-col');
+    var group = bar && bar.lastElementChild;
+    if (!group) return;
+    function mk(id, href, title, icon, noskip) {
+      var a = document.createElement('a');
+      a.id = id; a.href = href; a.title = title; a.setAttribute('aria-label', title);
+      a.className = 'btn btn-outline-secondary btn-md p-2';
+      a.setAttribute('data-turbo', 'false');
+      if (noskip) a.setAttribute('data-ijs-noskip', '');
+      a.innerHTML = icon;
+      return a;
+    }
+    var edit = mk('ijs-edit-lesson', '/courses/' + m[1] + '/lessons/' + m[2] + '/edit', 'Editar aula', PENCIL, false);
+    var course = mk('ijs-edit-course', '/' + m[1], 'Gestão do curso', GEAR, true);
+    group.insertBefore(course, group.firstChild);
+    group.insertBefore(edit, group.firstChild);
+  }
+
+  function run() { dedupeBreadcrumb(); themeButton(); staffEditButtons(); renderLive(); renderHero(); settingsPanel(); }
   document.addEventListener('turbo:load', run);
   document.addEventListener('turbo:render', run);
   if (document.readyState !== 'loading') run();
