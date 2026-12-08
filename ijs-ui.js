@@ -30,18 +30,22 @@
     return e;
   }
   function cached(pid) { var e = entry(pid); return e ? e.u : undefined; }
+  // Para PULAR a página do produto, só vale um registro recente: se uma aula foi adicionada
+  // depois (ex.: Start 07/12), o produto deixa de ser "aula única" em no máximo 10 min.
+  var FRESH = 10 * 60 * 1000;
+  function freshEntry(pid) { var e = load()[pid]; return e && Date.now() - e.t < FRESH ? e : undefined; }
 
   // "/295663-aula-5-processamento-da-gordura" -> "295663"
   function productId(a) {
     if (!a || a.target === '_blank' || a.hasAttribute('download') || a.hasAttribute('data-ijs-noskip')) return null;
     if (a.origin !== location.origin || a.hash) return null;
-    var m = a.pathname.match(/^\/(\d+)-[^\/]+\/?$/);
+    var m = (a.getAttribute('data-ijs-orig') || a.pathname).match(/^\/(\d+)-[^\/]+\/?$/);
     return m ? m[1] : null;
   }
 
   // Lê a página do produto: nome, nº de aulas e (se tiver 1 módulo e 1 aula) o link da aula
-  function probe(pid, path) {
-    var e = entry(pid);
+  function probe(pid, path, force) {
+    var e = force ? freshEntry(pid) : entry(pid);
     if (e) return Promise.resolve(e);
     if (pending[pid]) return pending[pid];
     pending[pid] = fetch(path, { credentials: 'same-origin' })
@@ -90,17 +94,16 @@
     var a = ev.target.closest && ev.target.closest('a[href]');
     var pid = productId(a);
     if (!pid) return;
-    var c = cached(pid);
-    if (c === '') return;              // produto normal: segue o fluxo nativo
-    if (c) { a.setAttribute('href', c); return; }
+    var path = a.getAttribute('data-ijs-orig') || a.pathname; // endereço original do produto
+    var fe = freshEntry(pid);
+    if (fe && fe.u === '') { if (a.getAttribute('data-ijs-orig')) a.setAttribute('href', path); return; } // produto normal
+    if (fe && fe.u) { if (!a.getAttribute('data-ijs-orig')) a.setAttribute('data-ijs-orig', path); a.setAttribute('href', fe.u); return; }
     ev.preventDefault();
     ev.stopImmediatePropagation();
-    var path = a.pathname;
     a.style.cursor = 'progress';
-    lookup(pid, path).then(function (url) {
+    probe(pid, path, true).then(function (e) {
       a.style.cursor = '';
-      if (url) a.setAttribute('href', url);
-      go(url || path);
+      go(e.u || path);
     });
   }, true);
 
@@ -109,7 +112,9 @@
     var a = ev.target.closest && ev.target.closest('a[href]');
     var pid = productId(a);
     if (!pid) return;
-    lookup(pid, a.pathname).then(function (url) { if (url) a.setAttribute('href', url); });
+    if (!a.getAttribute('data-ijs-orig')) a.setAttribute('data-ijs-orig', a.pathname);
+    var orig = a.getAttribute('data-ijs-orig');
+    probe(pid, orig, true).then(function (e) { a.setAttribute('href', e.u || orig); });
   }
   document.addEventListener('mouseover', warm, { passive: true });
   document.addEventListener('touchstart', warm, { passive: true });
@@ -437,7 +442,7 @@
       if (!m || PT_CATS.indexOf(m[1]) >= 0) return;
       box.querySelectorAll('.poster a[href]').forEach(function (a) {
         var pid = productId(a);
-        if (pid && !seen[pid]) { seen[pid] = 1; out.push({ pid: pid, path: a.pathname }); }
+        if (pid && !seen[pid]) { seen[pid] = 1; out.push({ pid: pid, path: a.getAttribute('data-ijs-orig') || a.pathname }); }
       });
     });
     return out;
@@ -479,7 +484,7 @@
         if (pid && items.indexOf(pid) < 0) items.push(pid);
       });
       if (items.length) groups.push({ name: name, items: items, paths: items.map(function (pid) {
-        var a = box.querySelector('a[href^="/' + pid + '-"]'); return a.pathname; }) });
+        var a = box.querySelector('a[href^="/' + pid + '-"]'); return a.getAttribute('data-ijs-orig') || a.pathname; }) });
     });
     // lê as páginas dos produtos (3 por vez; o resultado fica guardado no navegador)
     var jobs = [];
