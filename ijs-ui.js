@@ -1186,7 +1186,28 @@
     group.insertBefore(edit, group.firstChild);
   }
 
-  function run() { dedupeBreadcrumb(); themeButton(); staffEditButtons(); renderLive(); renderHero(); settingsPanel(); }
+  /* ---------- 8. Conserto do player vturb "about:blank" ----------
+   * O código de incorporação novo do vturb cria o iframe com src="about:blank" e carrega o vídeo
+   * por um atributo onload. Quando a aula é editada, o editor do Memberkit apaga o onload e o
+   * vídeo fica preto. Aqui, se o iframe do vturb continuar em about:blank, o script coloca o
+   * endereço direto do player (mesmo formato das outras aulas). */
+  var VTURB_ACCOUNT = '157b59c9-c8e7-4d99-bd1a-084474cf553d';
+  function fixBlankPlayers() {
+    if (!/^\/\d+-[^\/]+\/\d+-/.test(location.pathname)) return;
+    setTimeout(function () { // dá tempo ao onload original (aulas que não foram editadas)
+      document.querySelectorAll('iframe[id^="ifr_"]').forEach(function (f) {
+        var src = f.getAttribute('src') || '';
+        if (src && src !== 'about:blank') return;
+        if (f.src && f.src !== 'about:blank') return;
+        var id = f.id.replace('ifr_', '');
+        if (!/^[0-9a-f]{16,32}$/.test(id)) return;
+        f.src = 'https://scripts.converteai.net/' + VTURB_ACCOUNT + '/players/' + id + '/v4/embed.html' +
+          (location.search || '?') + '&vl=' + encodeURIComponent(location.href);
+      });
+    }, 1200);
+  }
+
+  function run() { dedupeBreadcrumb(); themeButton(); staffEditButtons(); fixBlankPlayers(); renderLive(); renderHero(); settingsPanel(); }
   document.addEventListener('turbo:load', run);
   document.addEventListener('turbo:render', run);
   if (document.readyState !== 'loading') run();
